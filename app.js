@@ -47,11 +47,29 @@ function fmt(s,self){
   h=h.replace(/〔(\d\d)〕/g,function(m,b){return BY_B[b]?'<a class="lk" href="#b'+b+'">〔'+b+'〕</a>':m});
   if(!LINK_RE)return h;
   var seen={};
-  return h.split(/(<[^>]+>)/).map(function(seg){
+  return withPy(h.split(/(<[^>]+>)/).map(function(seg){
     if(seg.charAt(0)==='<')return seg;
     return seg.replace(LINK_RE,function(m){
       var id=NAME[m]; if(!id||id===self||seen[id])return m; seen[id]=1;
       return '<a class="lk" href="#e-'+id+'">'+m+'</a>';
+    });
+  }).join(''),self);
+}
+function withPy(h,self){return self?addPy(h,self):h}
+/* ---------- 生僻字注音 ----------
+   词条的 py 字段由 tools/make_pinyin.py 生成（常用 4000 字以外的字，按上下文定读音）；
+   PYW 是常用字特殊读音的人名、地名、官名。每个词条页同一个字只在第一次出现时注音（标题另算）。 */
+var PYW={'单于':'chán yú','冒顿':'mò dú','吐蕃':'tǔ bō','吐谷浑':'tǔ yù hún','龟兹':'qiū cí','月氏':'ròu zhī','阏氏':'yān zhī','可汗':'kè hán','大宛':'dà yuān','番禺':'pān yú','万俟':'mò qí','尉迟':'yù chí','澹台':'tán tái','皋陶':'gāo yáo','郦食其':'lì yì jī','金日磾':'jīn mì dī','身毒':'yuān dú','句践':'gōu jiàn','契丹':'qì dān','仆射':'pú yè','阿房宫':'ē páng gōng','会稽':'kuài jī','朝歌':'zhāo gē','叶公':'shè gōng','秦桧':'qín huì','伍员':'wǔ yún','令狐':'líng hú','解缙':'xiè jìn','曾参':'zēng shēn','纶巾':'guān jīn','洗马':'xiǎn mǎ','乐毅':'yuè yì','女娲':'nǚ wā','甪里':'lù lǐ','莘莘':'shēn shēn','鄱阳':'pó yáng','亳州':'bó zhōu','六安':'lù ān','蚌埠':'bèng bù','涪陵':'fú líng','暹罗':'xiān luó','大月氏':'dà ròu zhī'};
+var PYRE=new RegExp(Object.keys(PYW).sort(function(a,b){return b.length-a.length}).join('|')+'|[\u4e00-\u9fff]','g'),PYSEEN={};
+function rb(c,p){return '<ruby>'+c+'<rt>'+p+'</rt></ruby>'}
+function addPy(h,id){
+  if(S.cfg.py===false)return h;
+  var m=(E[id]&&E[id].py)||{};
+  return h.split(/(<[^>]+>)/).map(function(seg){
+    if(seg.charAt(0)==='<')return seg;
+    return seg.replace(PYRE,function(w){
+      if(w.length>1){if(PYSEEN['w'+w])return w;PYSEEN['w'+w]=1;var ps=PYW[w].split(' ');return w.split('').map(function(c,i){return rb(c,ps[i])}).join('')}
+      if(!m[w]||PYSEEN[w])return w;PYSEEN[w]=1;return rb(w,m[w]);
     });
   }).join('');
 }
@@ -252,7 +270,7 @@ function vEntry(id){
   var b=BY_B[e.b],c=CL[e.cid],h='';
   if(FLOW&&FLOW.q[FLOW.i]===id)h+='<p class="note">“'+esc(FLOW.name)+'”第 '+(FLOW.i+1)+' / '+FLOW.q.length+' 条。点关联词条去看也没关系，顶部会有“回到当前条”。<a href="#home" data-act="exit">结束本轮</a></p>';
   h+='<p class="crumb"><a href="#home">首页</a> › <a href="#b'+e.b+'">'+esc(b.title)+'</a>'+(c?' › '+esc(c.name):'')+'</p>';
-  h+='<h1>'+esc(e.t)+'</h1><div>'+tags(e)+'</div>';
+  PYSEEN={};h+='<h1>'+addPy(esc(e.t),id)+'</h1><div>'+tags(e)+'</div>';PYSEEN={};
   var hide=S.cfg.hide&&!SHOWN[id];
   if(hide){
     h+='<button class="veil" data-act="show">只看标题，先独立回忆：'+(e.kind==='合称'?'全部成员是谁，各有什么代表作？':'是什么（时代、身份或性质）、有什么（代表作、内容、成员）、为什么重要？')+'<br>最好在纸上或心里说完整，再点这里看答案</button>';
@@ -276,7 +294,7 @@ function vEntry(id){
   var cur=mark(id),s=st(id);
   var inFlow=FLOW&&FLOW.q[FLOW.i]===id;
   if(inFlow&&FLOW.i>0)h+='<div class="row" style="margin-top:14px"><button class="btn" data-act="prev">‹ 上一条（'+esc(E[FLOW.q[FLOW.i-1]]?E[FLOW.q[FLOW.i-1]].t:'')+'）</button></div>';
-  h+='<div class="rate"><button class="r'+(s&&s.r===0?' on':'')+'" data-rate="0">不会</button><button class="y'+(s&&s.r===1?' on':'')+'" data-rate="1">模糊</button><button class="g'+(s&&s.r===2?' on':'')+'" data-rate="2">会了</button></div><p class="note">不会：想不起来，或关键事实说错。模糊：只想起一部分，成员缺漏，或想了很久才出来。会了：不看答案就能说出定义和三个得分点（合称要说全成员），没有错。拿不准时选低一档。点一次选中，再点一次确认'+(inFlow?'并进入下一条':'')+'；选错了直接点另一个。电脑可用键盘：空格看答案，1/2/3 选，回车确认，← 上一条。</p>';
+  h+='<div class="rate"><button class="r'+(s&&s.r===0?' on':'')+'" data-rate="0">不会</button><button class="y'+(s&&s.r===1?' on':'')+'" data-rate="1">模糊</button><button class="g'+(s&&s.r===2?' on':'')+'" data-rate="2">会了</button></div><p class="note">不会：想不起来，或关键事实说错。模糊：只想起一部分，成员缺漏，或想了很久才出来。会了：不看答案就能说出定义和三个得分点（合称要说全成员），没有错。拿不准时选低一档。'+(inFlow?'点一次选中，再点一次确认并进入下一条；选错了直接点另一个。电脑键盘：空格看答案，1/2/3 选，回车确认，← 上一条。':'电脑键盘：空格看答案，1/2/3 直接记录。')+'</p>';
   if(c){
     var k=c.items.indexOf(id),pv=c.items[k-1],nx=c.items[k+1];
     if(!nx){var bi=b.clusters.indexOf(c),nc=b.clusters[bi+1];if(nc&&nc.items.length)nx=nc.items[0]}
@@ -361,7 +379,7 @@ function vSearch(q){
 }
 function vMe(){
   var h='<h1>设置与同步</h1>';
-  h+='<div class="card"><p><label for="exam">初试日期 </label><input id="exam" type="date" value="'+esc(S.cfg.exam)+'"></p><p><label><input id="hide" type="checkbox"'+(S.cfg.hide?' checked':'')+'> 打开词条时先遮住答案和简介（先回忆再看）</label></p><p><label><input id="hideOne" type="checkbox"'+(S.cfg.hideOne?' checked':'')+'> 板块和搜索列表里也不显示一句话简介</label></p></div>';
+  h+='<div class="card"><p><label for="exam">初试日期 </label><input id="exam" type="date" value="'+esc(S.cfg.exam)+'"></p><p><label><input id="hide" type="checkbox"'+(S.cfg.hide?' checked':'')+'> 打开词条时先遮住答案和简介（先回忆再看）</label></p><p><label><input id="hideOne" type="checkbox"'+(S.cfg.hideOne?' checked':'')+'> 板块和搜索列表里也不显示一句话简介</label></p><p><label><input id="pyon" type="checkbox"'+(S.cfg.py!==false?' checked':'')+'> 生僻字和特殊读音标注拼音</label></p></div>';
   h+='<h2>手机与电脑自动同步</h2><div class="card">';
   if(GH&&GH.gist){
     h+='<p>状态：<b id="ghstat">'+esc(ghStatus())+'</b></p><p class="note">每次评分后约 3 秒、每次打开或切回本页时自动同步。两台设备都连接同一个 GitHub 账号即可。</p><div class="row"><button class="btn pri" data-act="ghnow">立即同步</button><button class="btn" data-act="ghoff">断开本机</button></div>';
@@ -392,7 +410,7 @@ document.addEventListener('keydown',function(ev){
   var tg=ev.target.tagName;if(tg==='INPUT'||tg==='TEXTAREA'||tg==='SELECT')return;
   var k=ev.key;
   if(k===' '){var v=document.querySelector('.veil');if(v){ev.preventDefault();v.click()}return}
-  if(k==='1'||k==='2'||k==='3'){var b=document.querySelector('.rate button[data-rate="'+(+k-1)+'"]');if(b){ev.preventDefault();pickRate(b)}return}
+  if(k==='1'||k==='2'||k==='3'){var b=document.querySelector('.rate button[data-rate="'+(+k-1)+'"]');if(b){ev.preventDefault();if(FLOW&&location.hash==='#e-'+FLOW.q[FLOW.i])pickRate(b);else b.click()}return}
   if(k==='Enter'){var p=document.querySelector('.rate button.pend');if(p){ev.preventDefault();p.click()}return}
   if(k==='ArrowLeft'){var pr=document.querySelector('[data-act="prev"]');if(pr){ev.preventDefault();pr.click()}return}
   if(k==='Escape'){pickRate(null)}
@@ -422,7 +440,8 @@ document.addEventListener('click',function(ev){
   var t=ev.target.closest('[data-rate],[data-act],[data-f],[data-cb],.opt');if(!t){if(!ev.target.closest('.rate'))pickRate(null);return}
   var hsh=location.hash.slice(1);
   if(t.dataset.rate!==undefined){
-    if(!t.classList.contains('pend')){pickRate(t);return}
+    var inF=FLOW&&FLOW.q[FLOW.i]===hsh.slice(2);
+    if(inF&&!t.classList.contains('pend')){pickRate(t);return}
     var id=hsh.slice(2),rv=+t.dataset.rate;rate(id,rv);
     if(FLOW&&FLOW.q[FLOW.i]===id){
       FLOW.again=FLOW.again||[];
@@ -464,6 +483,7 @@ document.addEventListener('change',function(ev){
   if(ev.target.id==='exam'){S.cfg.exam=ev.target.value;save()}
   if(ev.target.id==='hide'){S.cfg.hide=ev.target.checked;save()}
   if(ev.target.id==='hideOne'){S.cfg.hideOne=ev.target.checked;save()}
+  if(ev.target.id==='pyon'){S.cfg.py=ev.target.checked;save()}
   if(ev.target.id==='upf'&&ev.target.files&&ev.target.files[0]){var fr=new FileReader();fr.onload=function(){try{var o=JSON.parse(fr.result);if(merge(o)){save();toast('已导入并合并')}else toast('没有更新的记录')}catch(e){toast('文件格式不对')}};fr.readAsText(ev.target.files[0])}
 });
 route();
