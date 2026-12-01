@@ -77,7 +77,7 @@ function rate(id,r){
   s.d=t+iv; s.r=r; s.v=2; s.u=Date.now(); S.e[id]=s; save();
 }
 var saveT=null;
-function save(){S.u=Date.now();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){} clearTimeout(saveT);saveT=setTimeout(push,4000)}
+function save(){S.u=Date.now();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){} clearTimeout(saveT);saveT=setTimeout(function(){saveT=null;push();ghSync()},3000)}
 function due(){var t=today();return ORDER.filter(function(id){var s=st(id);return s&&s.d<=t}).sort(function(a,b){return (S.e[a].d-S.e[b].d)||(E[a].p-E[b].p)})}
 function daysLeft(){var p=(S.cfg.exam||'').split('-');if(p.length<3)return null;var d=Date.UTC(+p[0],p[1]-1,+p[2])/86400000;return Math.round(d-today())}
 function counts(ids){var c={n:ids.length,g:0,y:0,r:0};ids.forEach(function(id){var m=mark(id);if(m)c[m]++});return c}
@@ -96,6 +96,65 @@ function push(){
   if(!REF||pushing)return;pushing=true;
   REF.set({s:JSON.stringify(S),u:Date.now()}).then(function(){SYNC='已同步';pushing=false},function(){SYNC='同步失败，进度仍保存在本机';pushing=false});
 }
+/* ---------- GitHub Gist 同步：独立网址和离线版也能跨设备同步 ----------
+   进度存在用户自己 GitHub 账号的一个私密 Gist（文件 448progress.json）。
+   令牌只存本机浏览器（键 sjtu448.gh），不写进进度数据，也不出现在导出文字里。
+   每次同步：先读 Gist，按词条的更新时间合并，再把合并结果写回，两台设备交替使用也不会互相覆盖。 */
+var GHK='sjtu448.gh',GH=null,GFILE='448progress.json',GAPI='https://api.github.com/gists',GDESC='448百科复习站进度（自动同步，勿删）';
+try{GH=JSON.parse(localStorage.getItem(GHK)||'null')}catch(e){}
+function saveGH(){try{if(GH)localStorage.setItem(GHK,JSON.stringify(GH));else localStorage.removeItem(GHK)}catch(e){}}
+function ghReq(path,opt){
+  opt=opt||{};opt.cache='no-store';
+  opt.headers={'Authorization':'token '+GH.token,'Accept':'application/vnd.github+json'};
+  if(opt.body)opt.headers['Content-Type']='application/json';
+  return fetch(GAPI+path,opt).then(function(r){if(!r.ok){var er=new Error(r.status===401?'令牌无效或已过期，请到设置里重新连接':(r.status===404?'找不到进度 Gist，请重新连接':'GitHub 返回 '+r.status));er.code=r.status;throw er}return r.json()});
+}
+function ghPayload(){return JSON.stringify({e:S.e,cfg:S.cfg,u:S.u})}
+function ghRead(){
+  return ghReq('/'+GH.gist).then(function(g){
+    var f=g.files&&g.files[GFILE];if(!f)return null;
+    if(f.truncated)return fetch(f.raw_url,{cache:'no-store'}).then(function(r){return r.json()});
+    return JSON.parse(f.content||'null');
+  });
+}
+var ghBusy=false,ghAgain=false;
+function ghSync(){
+  if(!GH||!GH.token||!GH.gist)return Promise.resolve();
+  if(ghBusy){ghAgain=true;return Promise.resolve()}
+  ghBusy=true;
+  return ghRead().then(function(o){
+    var ch=o?merge(o):false;
+    if(ch){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){} rerender()}
+    var mine=JSON.stringify({e:S.e,cfg:S.cfg});
+    if(!o||mine!==JSON.stringify({e:o.e,cfg:o.cfg})){var files={};files[GFILE]={content:ghPayload()};return ghReq('/'+GH.gist,{method:'PATCH',body:JSON.stringify({files:files})})}
+  }).then(function(){
+    GH.last=Date.now();GH.err='';saveGH();
+  },function(e){GH.err=e.message;saveGH()}).then(function(){
+    ghBusy=false;var m=document.getElementById('ghstat');if(m)m.textContent=ghStatus();
+    if(ghAgain){ghAgain=false;ghSync()}
+  });
+}
+function ghStatus(){
+  if(!GH||!GH.gist)return '未连接';
+  if(GH.err)return '同步失败：'+GH.err+'。进度仍保存在本机';
+  if(!GH.last)return '已连接，尚未同步';
+  var d=new Date(GH.last);return '已连接，上次同步 '+(d.getMonth()+1)+'月'+d.getDate()+'日 '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+}
+function ghConnect(token){
+  GH={token:token.trim()};
+  return ghReq('?per_page=100').then(function(list){
+    var g=(list||[]).filter(function(x){return x.files&&x.files[GFILE]})[0];
+    if(g){GH.gist=g.id;return}
+    var files={};files[GFILE]={content:ghPayload()};
+    return ghReq('',{method:'POST',body:JSON.stringify({description:GDESC,public:false,files:files})}).then(function(n){GH.gist=n.id});
+  }).then(function(){saveGH();return ghSync()}).then(function(){return GH.err?Promise.reject(new Error(GH.err)):true});
+}
+function rerender(){var h=(location.hash||'#home').slice(1);if(/^(home|me|combo|threads|rules|test)$/.test(h)||/^b\d\d$/.test(h))route()}
+document.addEventListener('visibilitychange',function(){
+  if(document.visibilityState==='visible'){if(GH&&GH.gist&&(!GH.last||Date.now()-GH.last>15000))ghSync()}
+  else if(saveT){clearTimeout(saveT);saveT=null;push();ghSync()}
+});
+
 function initSync(){
   if(!window.claude||!claude.use)return;
   Promise.all([claude.use('db'),claude.use('user')]).then(function(r){
@@ -300,7 +359,14 @@ function vSearch(q){
 }
 function vMe(){
   var h='<h1>设置与同步</h1>';
-  h+='<div class="card"><p><label for="exam">初试日期 </label><input id="exam" type="date" value="'+esc(S.cfg.exam)+'"></p><p><label><input id="hide" type="checkbox"'+(S.cfg.hide?' checked':'')+'> 打开词条时先遮住答案和简介（先回忆再看）</label></p><p><label><input id="hideOne" type="checkbox"'+(S.cfg.hideOne?' checked':'')+'> 板块和搜索列表里也不显示一句话简介</label></p><p class="note">进度同步状态：'+esc(SYNC)+'。在 Claude 里打开本页时，同一账号的手机和电脑自动合并进度；在独立网址或离线文件里打开时，进度只存在当前浏览器，换设备请用下面的“下载进度文件”和“从文件导入”。</p></div>';
+  h+='<div class="card"><p><label for="exam">初试日期 </label><input id="exam" type="date" value="'+esc(S.cfg.exam)+'"></p><p><label><input id="hide" type="checkbox"'+(S.cfg.hide?' checked':'')+'> 打开词条时先遮住答案和简介（先回忆再看）</label></p><p><label><input id="hideOne" type="checkbox"'+(S.cfg.hideOne?' checked':'')+'> 板块和搜索列表里也不显示一句话简介</label></p></div>';
+  h+='<h2>手机与电脑自动同步</h2><div class="card">';
+  if(GH&&GH.gist){
+    h+='<p>状态：<b id="ghstat">'+esc(ghStatus())+'</b></p><p class="note">每次评分后约 3 秒、每次打开或切回本页时自动同步。两台设备都连接同一个 GitHub 账号即可。</p><div class="row"><button class="btn pri" data-act="ghnow">立即同步</button><button class="btn" data-act="ghoff">断开本机</button></div>';
+  }else{
+    h+='<p class="note">进度存进你自己 GitHub 账号里的一个私密 Gist，手机和电脑各连接一次，之后自动同步。</p><ol class="note" style="padding-left:1.3em"><li>在任一设备打开 <a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=448%E7%99%BE%E7%A7%91%E8%BF%9B%E5%BA%A6%E5%90%8C%E6%AD%A5" target="_blank" rel="noopener">GitHub 新建令牌页面</a>（已自动勾好 gist 权限），Expiration 选 90 days，点页面底部 Generate token，复制生成的 ghp_ 开头的令牌。</li><li>粘贴到下面，点“连接”。</li><li>在另一台设备的本页做同样的第 2 步（用同一个令牌即可，令牌只需生成一次）。</li></ol><p><input id="ghtok" type="password" placeholder="粘贴 ghp_ 开头的令牌" autocomplete="off" style="width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit"></p><div class="row"><button class="btn pri" data-act="ghcon">连接</button><span id="ghmsg" class="note"></span></div><p class="note">这个令牌只能读写 Gist，碰不到你的仓库；它只保存在这台设备的浏览器里，不会出现在进度文件中。</p>';
+  }
+  h+='</div><p class="note">在 Claude 里打开本页时，还会额外通过 Claude 账号同步。</p>';
   h+='<h2>手动转移进度</h2><p class="note">离线版或同步不可用时：在一台设备上复制下面的文字，到另一台设备粘贴后点“导入”。</p><textarea id="io">'+esc(JSON.stringify(S))+'</textarea><div class="row" style="margin-top:8px"><button class="btn" data-act="copy">复制</button><button class="btn" data-act="import">导入</button><button class="btn" data-act="dl">下载进度文件</button><label class="btn" for="upf">从文件导入</label><input id="upf" type="file" accept=".json,application/json,text/plain" hidden><button class="btn" data-act="reset">清空全部进度</button></div>';
   h+='<h2>图例</h2><p><span class="tag pp1">必背</span> 能写完整名解。<span class="tag pp2">熟悉</span> 能写三个要点，选择题能选对。<span class="tag pp3">了解</span> 认得出，能写一两句。<span class="tag ex">2024名解</span> 交大考过的届别与题型（X 届指 X−1 年 12 月的考试）。</p><h2>复习怎么排</h2><p>不会、模糊：明天再出现；本轮点了“不会”的，本轮最后还会再考一次。会了：连续会的次数越多，间隔越长，依次 2、4、7、14 天；同一天重复点“会了”只算一次。所有间隔都会压到考试前两天以内，所以考前每条都会再见一次。颜色：红＝上次不会；黄＝上次模糊，或只会过一次；绿＝掌握，即隔天再测仍然会。“复习到期”每轮最多 60 条，先排逾期最久的，同样逾期的先排必背。</p>';
   app.innerHTML=h;
@@ -368,6 +434,9 @@ document.addEventListener('click',function(ev){
   else if(a==='copy'){var io=$('#io');io.select();try{navigator.clipboard.writeText(io.value).then(function(){toast('已复制')},function(){toast('请手动长按复制')})}catch(e){toast('请手动长按复制')}}
   else if(a==='import'){try{var o=JSON.parse($('#io').value);if(merge(o)){save();toast('已导入并合并')}else toast('没有更新的记录')}catch(e){toast('文字格式不对，请完整粘贴')}}
   else if(a==='dl'){try{var bl=new Blob([JSON.stringify(S)],{type:'application/json'}),u=URL.createObjectURL(bl),k=document.createElement('a');k.href=u;k.download='448进度_'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(k);k.click();k.remove();setTimeout(function(){URL.revokeObjectURL(u)},2000)}catch(e){toast('当前环境不能下载，请用“复制”')}}
+  else if(a==='ghcon'){var tk=($('#ghtok').value||'').trim();if(!/^(ghp_|github_pat_)/.test(tk)){$('#ghmsg').textContent='令牌应以 ghp_ 或 github_pat_ 开头';return}$('#ghmsg').textContent='连接中…';ghConnect(tk).then(function(){toast('已连接，进度已合并');vMe()},function(e){GH=null;saveGH();$('#ghmsg').textContent='连接失败：'+e.message})}
+  else if(a==='ghnow'){ghSync().then(function(){toast(GH&&GH.err?'同步失败':'已同步')})}
+  else if(a==='ghoff'){if(t.dataset.sure){GH=null;saveGH();toast('已断开，本机进度仍保留');vMe()}else{t.dataset.sure=1;t.textContent='再点一次确认断开'}}
   else if(a==='reset'){if(t.dataset.sure){S.e={};save();toast('已清空');vMe()}else{t.dataset.sure=1;t.textContent='再点一次确认清空'}}
 });
 document.addEventListener('change',function(ev){
@@ -378,6 +447,7 @@ document.addEventListener('change',function(ev){
 });
 route();
 initSync();
+ghSync();
 /* 独立网站上注册离线缓存（Claude 内和本地文件打开时自动跳过） */
 try{if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claude\.(ai|site)|claudeusercontent/.test(location.hostname)){navigator.serviceWorker.register('sw.js').catch(function(){})}}catch(e){}
 })();
