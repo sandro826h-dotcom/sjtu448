@@ -274,7 +274,9 @@ function vEntry(id){
     if(rel.length)h+='<div class="sec rel"><h3>关联与串联</h3><ul>'+rel.join('')+'</ul></div>';
   }
   var cur=mark(id),s=st(id);
-  h+='<div class="rate"><button class="r'+(s&&s.r===0?' on':'')+'" data-rate="0">不会</button><button class="y'+(s&&s.r===1?' on':'')+'" data-rate="1">模糊</button><button class="g'+(s&&s.r===2?' on':'')+'" data-rate="2">会了</button></div><p class="note">不会：想不起来，或关键事实说错。模糊：只想起一部分，成员缺漏，或想了很久才出来。会了：不看答案就能说出定义和三个得分点（合称要说全成员），没有错。拿不准时选低一档。</p>';
+  var inFlow=FLOW&&FLOW.q[FLOW.i]===id;
+  if(inFlow&&FLOW.i>0)h+='<div class="row" style="margin-top:14px"><button class="btn" data-act="prev">‹ 上一条（'+esc(E[FLOW.q[FLOW.i-1]]?E[FLOW.q[FLOW.i-1]].t:'')+'）</button></div>';
+  h+='<div class="rate"><button class="r'+(s&&s.r===0?' on':'')+'" data-rate="0">不会</button><button class="y'+(s&&s.r===1?' on':'')+'" data-rate="1">模糊</button><button class="g'+(s&&s.r===2?' on':'')+'" data-rate="2">会了</button></div><p class="note">不会：想不起来，或关键事实说错。模糊：只想起一部分，成员缺漏，或想了很久才出来。会了：不看答案就能说出定义和三个得分点（合称要说全成员），没有错。拿不准时选低一档。点一次选中，再点一次确认'+(inFlow?'并进入下一条':'')+'；选错了直接点另一个。电脑可用键盘：空格看答案，1/2/3 选，回车确认，← 上一条。</p>';
   if(c){
     var k=c.items.indexOf(id),pv=c.items[k-1],nx=c.items[k+1];
     if(!nx){var bi=b.clusters.indexOf(c),nc=b.clusters[bi+1];if(nc&&nc.items.length)nx=nc.items[0]}
@@ -380,6 +382,21 @@ function nav(cur){
   $('#tabbar').innerHTML=NAV.filter(function(n){return n[0]!=='rules'}).map(function(n){return '<a href="#'+n[0]+'"'+(k===n[0]?' class="on"':'')+'>'+n[1]+'</a>'}).join('');
 }
 var SQ='';
+var RL=['不会','模糊','会了'];
+function pickRate(b){
+  document.querySelectorAll('.rate button').forEach(function(x){x.classList.remove('pend');x.textContent=RL[+x.dataset.rate]});
+  if(!b)return;b.classList.add('pend');b.textContent='确认：'+RL[+b.dataset.rate]+(FLOW&&location.hash==='#e-'+FLOW.q[FLOW.i]?' ›':'');
+}
+document.addEventListener('keydown',function(ev){
+  if(!/^#e-/.test(location.hash)||ev.ctrlKey||ev.metaKey||ev.altKey)return;
+  var tg=ev.target.tagName;if(tg==='INPUT'||tg==='TEXTAREA'||tg==='SELECT')return;
+  var k=ev.key;
+  if(k===' '){var v=document.querySelector('.veil');if(v){ev.preventDefault();v.click()}return}
+  if(k==='1'||k==='2'||k==='3'){var b=document.querySelector('.rate button[data-rate="'+(+k-1)+'"]');if(b){ev.preventDefault();pickRate(b)}return}
+  if(k==='Enter'){var p=document.querySelector('.rate button.pend');if(p){ev.preventDefault();p.click()}return}
+  if(k==='ArrowLeft'){var pr=document.querySelector('[data-act="prev"]');if(pr){ev.preventDefault();pr.click()}return}
+  if(k==='Escape'){pickRate(null)}
+});
 function route(){
   var hsh=(location.hash||'#home').slice(1)||'home';
   nav(hsh);
@@ -402,13 +419,16 @@ function route(){
 window.addEventListener('hashchange',route);
 $('#q').addEventListener('input',function(){SQ=this.value;if(location.hash!=='#search')location.hash='#search';else vSearch(SQ)});
 document.addEventListener('click',function(ev){
-  var t=ev.target.closest('[data-rate],[data-act],[data-f],[data-cb],.opt');if(!t)return;
+  var t=ev.target.closest('[data-rate],[data-act],[data-f],[data-cb],.opt');if(!t){if(!ev.target.closest('.rate'))pickRate(null);return}
   var hsh=location.hash.slice(1);
   if(t.dataset.rate!==undefined){
-    var id=hsh.slice(2);rate(id,+t.dataset.rate);
+    if(!t.classList.contains('pend')){pickRate(t);return}
+    var id=hsh.slice(2),rv=+t.dataset.rate;rate(id,rv);
     if(FLOW&&FLOW.q[FLOW.i]===id){
       FLOW.again=FLOW.again||[];
-      if(+t.dataset.rate===0&&FLOW.again.indexOf(id)<0){FLOW.again.push(id);FLOW.q.push(id)}
+      var later=FLOW.q.indexOf(id,FLOW.i+1),ai=FLOW.again.indexOf(id);
+      if(rv===0&&ai<0&&later<0){FLOW.again.push(id);FLOW.q.push(id)}
+      else if(rv!==0&&later>=0&&ai>=0){FLOW.q.splice(later,1);FLOW.again.splice(ai,1)}
       FLOW.i++;
       if(FLOW.i<FLOW.q.length){setFlow(FLOW);location.hash='#e-'+FLOW.q[FLOW.i]}else{var nm=FLOW.name;setFlow(null);toast(nm+'完成');location.hash='#home'}
     }else{toast('已记录（不影响正在进行的那一轮）');vEntry(id);flowBar()}
@@ -429,6 +449,7 @@ document.addEventListener('click',function(ev){
   var a=t.dataset.act;
   if(a==='show'){SHOWN[hsh.slice(2)]=1;vEntry(hsh.slice(2));window.scrollTo(0,0)}
   else if(a==='exit'){setFlow(null)}
+  else if(a==='prev'){if(FLOW&&FLOW.i>0){FLOW.i--;setFlow(FLOW);location.hash='#e-'+FLOW.q[FLOW.i]}}
   else if(a==='peek'){t.nextElementSibling.hidden=!t.nextElementSibling.hidden}
   else if(a==='again'){ev.preventDefault();vQuiz();window.scrollTo(0,0)}
   else if(a==='copy'){var io=$('#io');io.select();try{navigator.clipboard.writeText(io.value).then(function(){toast('已复制')},function(){toast('请手动长按复制')})}catch(e){toast('请手动长按复制')}}
