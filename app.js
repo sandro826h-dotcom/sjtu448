@@ -277,6 +277,16 @@ function vEntry(id){
   }else{
     if(e.one)h+='<p>'+fmt(e.one,id)+'</p>';
     if(c&&c.line)h+='<p class="cl-line">所在线索：'+fmt(c.line,id)+'</p>';
+    if(e.exq&&e.exq.length){
+      h+='<div class="sec exq"><h3>交大真题怎么考</h3>'+e.exq.map(function(x){
+        var r='<div class="exq-i"><div><span class="tag ex">'+esc(x.y||'')+esc(x.type||'')+'</span> '+fmt(x.q||'',id)+'</div>';
+        if(x.o&&x.o.length)r+='<div class="note">'+x.o.map(esc).join('　')+'</div>';
+        if(x.a)r+='<div>答案：<b>'+fmt(x.a,id)+'</b></div>';
+        if(x.pt)r+='<div>考点：'+fmt(x.pt,id)+'</div>';
+        if(x.ctx)r+='<div class="note">语境：'+fmt(x.ctx,id)+'</div>';
+        return r+'</div>';
+      }).join('')+'</div>';
+    }
     if(e.members&&e.members.length){
       h+='<div class="sec"><h3>成员</h3><div class="tw"><table>'+e.members.map(function(m){return '<tr><td><b>'+fmt(m[0],id)+'</b></td><td>'+fmt(m[1]||'',id)+'</td></tr>'}).join('')+'</table></div></div>';
     }
