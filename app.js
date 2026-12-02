@@ -299,7 +299,7 @@ function vEntry(id){
     if(e.mem)h+='<div class="sec"><h3>怎么记</h3><div class="mem">'+fmt(e.mem,id)+'</div></div>';
     if(e.mix)h+='<div class="sec"><h3>易混与干扰项</h3><div>'+fmt(e.mix,id)+'</div></div>';
     if(e.more)h+='<div class="sec"><h3>延伸</h3><div>'+fmt(e.more,id)+'</div></div>';
-    if(e.mcq&&e.mcq.length)h+='<div class="sec"><h3>选择题练手</h3>'+e.mcq.map(function(q,i){return qHtml(q,id+'-'+i,id)}).join('')+'</div>';
+    if(e.mcq&&e.mcq.length)h+='<div class="sec" id="mcqsec">'+mcqBlock(e)+'</div>';
     var rel=(e.rel||[]).map(function(r){var to=findId(r.t);return '<li>'+(to?'<a href="#e-'+to+'">'+esc(r.t)+'</a>':'<b>'+esc(r.t)+'</b>')+(r.n?'：'+fmt(r.n,id):'')+'</li>'});
     var seen={};(e.rel||[]).forEach(function(r){var to=findId(r.t);if(to)seen[to]=1});
     (BACK[id]||[]).forEach(function(x){if(seen[x.id])return;seen[x.id]=1;rel.push('<li><a href="#e-'+x.id+'">'+esc(E[x.id].t)+'</a>'+(x.n?'：'+fmt(x.n,id):'')+'</li>')});
@@ -316,9 +316,13 @@ function vEntry(id){
   }
   app.innerHTML=h;
 }
+function mcqBlock(e){
+  var pick=shuffle(e.mcq.map(function(q,i){return i})).slice(0,2);
+  return '<h3>选择题练手（本条共 '+e.mcq.length+' 道，随机出 '+pick.length+' 道）</h3>'+pick.map(function(i){return qHtml(e.mcq[i],e.id+'-'+i,e.id)}).join('')+(e.mcq.length>2?'<button class="btn" data-act="moreq">换两道</button>':'');
+}
 function qHtml(q,key,eid){
   var idx=shuffle([0,1,2,3].slice(0,q.o.length));
-  return '<div class="q" data-q="'+key+'" data-e="'+(eid||'')+'"><div>'+esc(q.q)+'</div>'+idx.map(function(i){return '<button class="opt" data-ok="'+(i===q.a?1:0)+'">'+esc(q.o[i])+'</button>'}).join('')+'<div class="why" hidden>'+esc(q.w||'')+(eid?' <a href="#e-'+eid+'">看词条</a>':'')+'</div></div>';
+  return '<div class="q" data-q="'+key+'" data-e="'+(eid||'')+'"><div>'+esc(q.q)+'</div>'+idx.map(function(i){return '<button class="opt" data-ok="'+(i===q.a?1:0)+'">'+esc(q.o[i])+'</button>'}).join('')+'<div class="why" hidden>'+(q.k?'<span class="tag">设问点：'+esc(q.k)+'</span> ':'')+esc(q.w||'')+(eid?' <a href="#e-'+eid+'">看词条</a>':'')+'</div></div>';
 }
 
 /* ---------- 视图：合称 ---------- */
@@ -389,9 +393,11 @@ function vTest(){
 function vQuiz(){
   var pool=ORDER.filter(function(id){return E[id].mcq&&E[id].mcq.length&&(st(id)||E[id].p===1)});
   if(pool.length<10)pool=ORDER.filter(function(id){return E[id].mcq&&E[id].mcq.length});
-  var pick=shuffle(pool).slice(0,10);
-  var h='<h1>选择题 10 道</h1><p class="sub">答错的词条会自动记为“不会”，进入明天的复习。</p>';
-  pick.forEach(function(id,i){var qs=E[id].mcq,q=qs[Math.floor(Math.random()*qs.length)];h+='<div class="card q-wrap" style="margin:10px 0"><b>'+(i+1)+'.</b>'+qHtml(q,'quiz-'+i,id)+'</div>'});
+  var byb={};shuffle(pool).forEach(function(id){(byb[E[id].b]=byb[E[id].b]||[]).push(id)});
+  var pick=shuffle(Object.keys(byb)).slice(0,10).map(function(b){return byb[b][0]});
+  if(pick.length<10)pick=pick.concat(shuffle(pool.filter(function(id){return pick.indexOf(id)<0})).slice(0,10-pick.length));
+  var h='<h1>选择题 10 道</h1><p class="sub">每道来自不同板块。答错的词条会自动记为“不会”，进入明天的复习。</p>';
+  pick.forEach(function(id,i){var qs=E[id].mcq,q=qs[Math.floor(Math.random()*qs.length)];h+='<div class="card q-wrap" style="margin:10px 0"><b>'+(i+1)+'.</b> <span class="note">'+esc(BY_B[E[id].b].title)+'</span>'+qHtml(q,'quiz-'+i,id)+'</div>'});
   h+='<div class="row"><a class="btn pri" href="#quiz" data-act="again">再来 10 道</a><span id="score" class="sub"></span></div>';
   app.innerHTML=h;
 }
@@ -429,6 +435,20 @@ function nav(cur){
   $('#tabbar').innerHTML=NAV.filter(function(n){return n[0]!=='rules'}).map(function(n){return '<a href="#'+n[0]+'"'+(k===n[0]?' class="on"':'')+'>'+n[1]+'</a>'}).join('');
 }
 var SQ='';
+/* 站内回退：记录看过的页面（复习流程的入口跳转不计），每页顶部显示“返回”。 */
+var HIST=[],GOBACK=false;try{HIST=JSON.parse(sessionStorage.getItem('h448')||'[]')}catch(e){}
+function pageName(h){if(/^e-/.test(h))return E[h.slice(2)]?E[h.slice(2)].t:'词条';if(/^b\d\d$/.test(h))return BY_B[h.slice(1)]?BY_B[h.slice(1)].title:'板块';return {home:'首页',star:'收藏库',combo:'合称',threads:'串联',test:'自测',rules:'规律',me:'设置',quiz:'选择题',search:'搜索结果'}[h]||'上一页'}
+window.addEventListener('hashchange',function(ev){
+  var old=(ev.oldURL.split('#')[1]||'home'),cur=(location.hash||'#home').slice(1);
+  if(GOBACK){GOBACK=false}else if(old!==cur&&!/^(learn|review|recall|star-review)$/.test(old)){HIST.push(old);if(HIST.length>50)HIST.shift()}
+  try{sessionStorage.setItem('h448',JSON.stringify(HIST))}catch(e){}
+});
+function backBar(){
+  var o=document.getElementById('backbar');if(o)o.remove();
+  var cur=(location.hash||'#home').slice(1);if(!HIST.length||cur==='home')return;
+  var p=HIST[HIST.length-1],d=document.createElement('div');d.id='backbar';
+  d.innerHTML='<button class="btn" data-act="back" style="padding:5px 12px;font-size:14px;margin-bottom:8px">‹ 返回：'+esc(pageName(p))+'</button>';app.prepend(d);
+}
 var RL=['不会','模糊','会了'];
 function pickRate(b){
   document.querySelectorAll('.rate button').forEach(function(x){x.classList.remove('pend');x.textContent=RL[+x.dataset.rate]});
@@ -463,7 +483,7 @@ function route(){
   else if(hsh==='me')vMe();
   else if(hsh==='search')vSearch(SQ);
   else vHome();
-  flowBar();
+  flowBar();backBar();
   window.scrollTo(0,0);
 }
 window.addEventListener('hashchange',route);
@@ -483,7 +503,7 @@ document.addEventListener('click',function(ev){
       else if(rv!==0&&later>=0&&ai>=0){FLOW.q.splice(later,1);FLOW.again.splice(ai,1)}
       FLOW.i++;
       if(FLOW.i<FLOW.q.length){setFlow(FLOW);location.hash='#e-'+FLOW.q[FLOW.i]}else{var nm=FLOW.name;setFlow(null);toast(nm+'完成');location.hash='#home'}
-    }else{toast('已记录（不影响正在进行的那一轮）');vEntry(id);flowBar()}
+    }else{toast('已记录（不影响正在进行的那一轮）');vEntry(id);flowBar();backBar()}
     return;
   }
   if(t.dataset.f){var k=t.dataset.f;if(k==='p')FIL.p=+t.dataset.v;else FIL[k]=!FIL[k];vBoard(hsh.slice(1));return}
@@ -501,6 +521,8 @@ document.addEventListener('click',function(ev){
   var a=t.dataset.act;
   if(a==='show'){SHOWN[hsh.slice(2)]=1;vEntry(hsh.slice(2));window.scrollTo(0,0)}
   else if(a==='exit'){setFlow(null)}
+  else if(a==='back'){var p=HIST.pop();try{sessionStorage.setItem('h448',JSON.stringify(HIST))}catch(e){}GOBACK=true;location.hash='#'+p}
+  else if(a==='moreq'){var sec=document.getElementById('mcqsec');if(sec){sec.innerHTML=mcqBlock(E[hsh.slice(2)])}}
   else if(a==='star'){var on=toggleStar(hsh.slice(2));t.classList.toggle('on',on);t.textContent=on?'★ 已收藏':'☆ 收藏';t.setAttribute('aria-pressed',on);toast(on?'已加入收藏库':'已取消收藏')}
   else if(a==='prev'){if(FLOW&&FLOW.i>0){FLOW.i--;setFlow(FLOW);location.hash='#e-'+FLOW.q[FLOW.i]}}
   else if(a==='peek'){t.nextElementSibling.hidden=!t.nextElementSibling.hidden}
