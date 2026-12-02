@@ -104,7 +104,8 @@ function bar(c){if(!c.n)return '';function w(x){return (100*x/c.n).toFixed(1)+'%
 /* ---------- 云端同步（同一账号的手机和电脑共用进度；不可用时只存本机） ---------- */
 var REF=null,SYNC='本机';
 function merge(o){
-  if(!o||!o.e)return false;var ch=false;
+  if(!o||!o.e)return false;var ch=false;S.star=S.star||{};
+  Object.keys(o.star||{}).forEach(function(id){var a=S.star[id],b=o.star[id];if(b&&(!a||(b.u||0)>(a.u||0))){S.star[id]=b;ch=true}});
   Object.keys(o.e).forEach(function(id){var a=S.e[id],b=o.e[id];if(b&&(!a||(b.u||0)>(a.u||0))){S.e[id]=b;ch=true}});
   if(o.cfg&&(o.u||0)>(S.u||0)){S.cfg=o.cfg;ch=true}
   return ch;
@@ -127,7 +128,7 @@ function ghReq(path,opt){
   if(opt.body)opt.headers['Content-Type']='application/json';
   return fetch(GAPI+path,opt).then(function(r){if(!r.ok){var er=new Error(r.status===401?'令牌无效或已过期，请到设置里重新连接':(r.status===404?'找不到进度 Gist，请重新连接':'GitHub 返回 '+r.status));er.code=r.status;throw er}return r.json()});
 }
-function ghPayload(){return JSON.stringify({e:S.e,cfg:S.cfg,u:S.u})}
+function ghPayload(){return JSON.stringify({e:S.e,cfg:S.cfg,star:S.star||{},u:S.u})}
 function ghRead(){
   return ghReq('/'+GH.gist).then(function(g){
     var f=g.files&&g.files[GFILE];if(!f)return null;
@@ -143,8 +144,8 @@ function ghSync(){
   return ghRead().then(function(o){
     var ch=o?merge(o):false;
     if(ch){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){} rerender()}
-    var mine=JSON.stringify({e:S.e,cfg:S.cfg});
-    if(!o||mine!==JSON.stringify({e:o.e,cfg:o.cfg})){var files={};files[GFILE]={content:ghPayload()};return ghReq('/'+GH.gist,{method:'PATCH',body:JSON.stringify({files:files})})}
+    var mine=JSON.stringify({e:S.e,cfg:S.cfg,star:S.star||{}});
+    if(!o||mine!==JSON.stringify({e:o.e,cfg:o.cfg,star:o.star||{}})){var files={};files[GFILE]={content:ghPayload()};return ghReq('/'+GH.gist,{method:'PATCH',body:JSON.stringify({files:files})})}
   }).then(function(){
     GH.last=Date.now();GH.err='';saveGH();
   },function(e){GH.err=e.message;saveGH()}).then(function(){
@@ -167,7 +168,7 @@ function ghConnect(token){
     return ghReq('',{method:'POST',body:JSON.stringify({description:GDESC,public:false,files:files})}).then(function(n){GH.gist=n.id});
   }).then(function(){saveGH();return ghSync()}).then(function(){return GH.err?Promise.reject(new Error(GH.err)):true});
 }
-function rerender(){var h=(location.hash||'#home').slice(1);if(/^(home|me|combo|threads|rules|test)$/.test(h)||/^b\d\d$/.test(h))route()}
+function rerender(){var h=(location.hash||'#home').slice(1);if(/^(home|me|star|combo|threads|rules|test)$/.test(h)||/^b\d\d$/.test(h))route()}
 document.addEventListener('visibilitychange',function(){
   if(document.visibilityState==='visible'){if(GH&&GH.gist&&(!GH.last||Date.now()-GH.last>15000))ghSync()}
   else if(saveT){clearTimeout(saveT);saveT=null;push();ghSync()}
@@ -198,9 +199,12 @@ function tags(e){
   (e.exam||[]).forEach(function(x){h+='<span class="tag ex">'+esc(x)+'</span>'});
   return h;
 }
+function starred(id){return !!(S.star&&S.star[id]&&S.star[id].on)}
+function toggleStar(id){S.star=S.star||{};var on=!starred(id);S.star[id]={on:on,u:Date.now()};save();return on}
+function starList(){return ORDER.filter(starred).sort(function(a,b){return S.star[b].u-S.star[a].u})}
 function item(e){
   var m=mark(e.id);
-  return '<a class="it" href="#e-'+e.id+'"><span class="dot p'+(e.p||3)+'"></span><span class="it-m"><span class="it-t">'+esc(e.t)+'</span>'+
+  return '<a class="it" href="#e-'+e.id+'"><span class="dot p'+(e.p||3)+'"></span><span class="it-m"><span class="it-t">'+(starred(e.id)?'<span class="star-on">★</span> ':'')+esc(e.t)+'</span>'+
     (e.exam&&e.exam.length?'<span class="tag ex">考过</span>':'')+(S.cfg.hideOne?'':'<span class="it-o">'+esc(e.one||'')+'</span>')+'</span><span class="ms '+m+'">'+(m?'●':'')+'</span></a>';
 }
 function toast(t){var d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(function(){d.remove()},1600)}
@@ -270,7 +274,7 @@ function vEntry(id){
   var b=BY_B[e.b],c=CL[e.cid],h='';
   if(FLOW&&FLOW.q[FLOW.i]===id)h+='<p class="note">“'+esc(FLOW.name)+'”第 '+(FLOW.i+1)+' / '+FLOW.q.length+' 条。点关联词条去看也没关系，顶部会有“回到当前条”。<a href="#home" data-act="exit">结束本轮</a></p>';
   h+='<p class="crumb"><a href="#home">首页</a> › <a href="#b'+e.b+'">'+esc(b.title)+'</a>'+(c?' › '+esc(c.name):'')+'</p>';
-  PYSEEN={};h+='<h1>'+addPy(esc(e.t),id)+'</h1><div>'+tags(e)+'</div>';PYSEEN={};
+  PYSEEN={};h+='<div class="tline"><h1>'+addPy(esc(e.t),id)+'</h1><button class="starbtn'+(starred(id)?' on':'')+'" data-act="star" title="收藏（快捷键 S）" aria-pressed="'+starred(id)+'">'+(starred(id)?'★ 已收藏':'☆ 收藏')+'</button></div><div>'+tags(e)+'</div>';PYSEEN={};
   var hide=S.cfg.hide&&!SHOWN[id];
   if(hide){
     h+='<button class="veil" data-act="show">只看标题，先独立回忆：'+(e.kind==='合称'?'全部成员是谁，各有什么代表作？':'是什么（时代、身份或性质）、有什么（代表作、内容、成员）、为什么重要？')+'<br>最好在纸上或心里说完整，再点这里看答案</button>';
@@ -304,7 +308,7 @@ function vEntry(id){
   var cur=mark(id),s=st(id);
   var inFlow=FLOW&&FLOW.q[FLOW.i]===id;
   if(inFlow&&FLOW.i>0)h+='<div class="row" style="margin-top:14px"><button class="btn" data-act="prev">‹ 上一条（'+esc(E[FLOW.q[FLOW.i-1]]?E[FLOW.q[FLOW.i-1]].t:'')+'）</button></div>';
-  h+='<div class="rate"><button class="r'+(s&&s.r===0?' on':'')+'" data-rate="0">不会</button><button class="y'+(s&&s.r===1?' on':'')+'" data-rate="1">模糊</button><button class="g'+(s&&s.r===2?' on':'')+'" data-rate="2">会了</button></div><p class="note">不会：想不起来，或关键事实说错。模糊：只想起一部分，成员缺漏，或想了很久才出来。会了：不看答案就能说出定义和三个得分点（合称要说全成员），没有错。拿不准时选低一档。'+(inFlow?'点一次选中，再点一次确认并进入下一条；选错了直接点另一个。电脑键盘：空格看答案，1/2/3 选，回车确认，← 上一条。':'电脑键盘：空格看答案，1/2/3 直接记录。')+'</p>';
+  h+='<div class="rate"><button class="r'+(s&&s.r===0?' on':'')+'" data-rate="0">不会</button><button class="y'+(s&&s.r===1?' on':'')+'" data-rate="1">模糊</button><button class="g'+(s&&s.r===2?' on':'')+'" data-rate="2">会了</button></div><p class="note">不会：想不起来，或关键事实说错。模糊：只想起一部分，成员缺漏，或想了很久才出来。会了：不看答案就能说出定义和三个得分点（合称要说全成员），没有错。拿不准时选低一档。'+(inFlow?'点一次选中，再点一次确认并进入下一条；选错了直接点另一个。电脑键盘：空格看答案，1/2/3 选，回车确认，← 上一条，S 收藏。':'电脑键盘：空格看答案，1/2/3 直接记录，S 收藏。')+'</p>';
   if(c){
     var k=c.items.indexOf(id),pv=c.items[k-1],nx=c.items[k+1];
     if(!nx){var bi=b.clusters.indexOf(c),nc=b.clusters[bi+1];if(nc&&nc.items.length)nx=nc.items[0]}
@@ -363,8 +367,23 @@ function learnQueue(){
   var out=[];[1,2,3].forEach(function(p){if(out.length>=20)return;ORDER.forEach(function(id){if(out.length<20&&E[id].p===p&&!st(id))out.push(id)})});
   return out;
 }
+var SB='',SP=0;
+function vStar(){
+  var L=starList().map(function(id){return E[id]});
+  var h='<h1>收藏库</h1><p class="sub">共 '+L.length+' 条。在词条页点标题旁的“☆ 收藏”加入，再点一次取消；电脑上按 S 键也可以。收藏会随进度一起同步。</p>';
+  if(!L.length){app.innerHTML=h+'<p class="sub">还没有收藏的词条。</p>';return}
+  var bs={};L.forEach(function(e){bs[e.b]=1});
+  h+='<div class="chips"><button class="chip'+(SB?'':' on')+'" data-sb="">全部板块</button>'+Object.keys(bs).sort().map(function(b){return '<button class="chip'+(SB===b?' on':'')+'" data-sb="'+b+'">'+b+' '+esc(BY_B[b].title)+'</button>'}).join('')+'</div>';
+  h+='<div class="chips">'+[[0,'全部'],[1,'必背'],[2,'熟悉'],[3,'了解']].map(function(x){return '<button class="chip'+(SP===x[0]?' on':'')+'" data-sp="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>';
+  var F=L.filter(function(e){return (!SB||e.b===SB)&&(!SP||e.p===SP)});
+  var c=counts(F.map(function(e){return e.id}));
+  h+='<div class="row" style="margin:8px 0"><a class="btn pri" href="#star-review">复习这 '+F.length+' 条</a><span class="sub">掌握 '+c.g+'，模糊 '+c.y+'，不会 '+c.r+'，未学 '+(c.n-c.g-c.y-c.r)+'</span></div>';
+  h+='<div class="list">'+F.map(item).join('')+'</div>';
+  app.innerHTML=h;
+}
+function starQueue(){return starList().filter(function(id){var e=E[id];return (!SB||e.b===SB)&&(!SP||e.p===SP)})}
 function vTest(){
-  var h='<h1>自测</h1><div class="grid"><a class="card bd" href="#review"><b>复习到期</b><span class="sub">今天到期 '+due().length+' 条，按间隔重现</span></a><a class="card bd" href="#quiz"><b>选择题 10 道</b><span class="sub">从已学和必背条目里抽题</span></a><a class="card bd" href="#recall"><b>名解抽背 6 个</b><span class="sub">随机抽必背词条，仿真卷面数量</span></a><a class="card bd" href="#learn"><b>按体系学新条目</b><span class="sub">每轮 20 条，按板块线索顺序</span></a></div>';
+  var h='<h1>自测</h1><div class="grid"><a class="card bd" href="#star"><b>收藏库</b><span class="sub">已收藏 '+starList().length+' 条，可整组复习</span></a><a class="card bd" href="#review"><b>复习到期</b><span class="sub">今天到期 '+due().length+' 条，按间隔重现</span></a><a class="card bd" href="#quiz"><b>选择题 10 道</b><span class="sub">从已学和必背条目里抽题</span></a><a class="card bd" href="#recall"><b>名解抽背 6 个</b><span class="sub">随机抽必背词条，仿真卷面数量</span></a><a class="card bd" href="#learn"><b>按体系学新条目</b><span class="sub">每轮 20 条，按板块线索顺序</span></a></div>';
   app.innerHTML=h;
 }
 function vQuiz(){
@@ -403,9 +422,9 @@ function vMe(){
 }
 
 /* ---------- 路由与事件 ---------- */
-var NAV=[['home','首页'],['combo','合称'],['threads','串联'],['test','自测'],['rules','规律'],['me','设置']];
+var NAV=[['home','首页'],['star','收藏'],['combo','合称'],['threads','串联'],['test','自测'],['rules','规律'],['me','设置']];
 function nav(cur){
-  var k=cur;if(/^(b\d|e-|search)/.test(cur)||cur==='learn')k='home';if(/^(quiz|recall|review)$/.test(cur))k='test';
+  var k=cur;if(/^(b\d|e-|search)/.test(cur)||cur==='learn')k='home';if(/^(quiz|recall|review)$/.test(cur))k='test';if(cur==='star-review')k='star';
   $('#nav').innerHTML=NAV.map(function(n){return '<a href="#'+n[0]+'"'+(k===n[0]?' class="on"':'')+'>'+n[1]+'</a>'}).join('');
   $('#tabbar').innerHTML=NAV.filter(function(n){return n[0]!=='rules'}).map(function(n){return '<a href="#'+n[0]+'"'+(k===n[0]?' class="on"':'')+'>'+n[1]+'</a>'}).join('');
 }
@@ -424,11 +443,13 @@ document.addEventListener('keydown',function(ev){
   if(k==='Enter'){var p=document.querySelector('.rate button.pend');if(p){ev.preventDefault();p.click()}return}
   if(k==='ArrowLeft'){var pr=document.querySelector('[data-act="prev"]');if(pr){ev.preventDefault();pr.click()}return}
   if(k==='Escape'){pickRate(null)}
+  if(k==='s'||k==='S'){var sbt=document.querySelector('[data-act="star"]');if(sbt){ev.preventDefault();sbt.click()}}
 });
 function route(){
   var hsh=(location.hash||'#home').slice(1)||'home';
   nav(hsh);
   if(hsh==='learn')return startFlow('学新条目',learnQueue());
+  if(hsh==='star-review')return startFlow('收藏复习',starQueue());
   if(hsh==='review')return startFlow('复习',due().slice(0,60));
   if(hsh==='recall')return startFlow('名解抽背',shuffle(ORDER.filter(function(id){return E[id].p===1})).slice(0,6));
   if(hsh.indexOf('e-')===0)vEntry(hsh.slice(2));
@@ -436,6 +457,7 @@ function route(){
   else if(hsh==='combo')vCombo();
   else if(hsh==='threads')vThreads();
   else if(hsh==='rules')vRules();
+  else if(hsh==='star')vStar();
   else if(hsh==='test')vTest();
   else if(hsh==='quiz')vQuiz();
   else if(hsh==='me')vMe();
@@ -447,6 +469,7 @@ function route(){
 window.addEventListener('hashchange',route);
 $('#q').addEventListener('input',function(){SQ=this.value;if(location.hash!=='#search')location.hash='#search';else vSearch(SQ)});
 document.addEventListener('click',function(ev){
+  var sb=ev.target.closest('[data-sb],[data-sp]');if(sb){if(sb.dataset.sb!==undefined)SB=sb.dataset.sb;else SP=+sb.dataset.sp;vStar();return}
   var t=ev.target.closest('[data-rate],[data-act],[data-f],[data-cb],.opt');if(!t){if(!ev.target.closest('.rate'))pickRate(null);return}
   var hsh=location.hash.slice(1);
   if(t.dataset.rate!==undefined){
@@ -478,6 +501,7 @@ document.addEventListener('click',function(ev){
   var a=t.dataset.act;
   if(a==='show'){SHOWN[hsh.slice(2)]=1;vEntry(hsh.slice(2));window.scrollTo(0,0)}
   else if(a==='exit'){setFlow(null)}
+  else if(a==='star'){var on=toggleStar(hsh.slice(2));t.classList.toggle('on',on);t.textContent=on?'★ 已收藏':'☆ 收藏';t.setAttribute('aria-pressed',on);toast(on?'已加入收藏库':'已取消收藏')}
   else if(a==='prev'){if(FLOW&&FLOW.i>0){FLOW.i--;setFlow(FLOW);location.hash='#e-'+FLOW.q[FLOW.i]}}
   else if(a==='peek'){t.nextElementSibling.hidden=!t.nextElementSibling.hidden}
   else if(a==='again'){ev.preventDefault();vQuiz();window.scrollTo(0,0)}
