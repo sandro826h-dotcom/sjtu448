@@ -4,10 +4,11 @@
 'use strict';
 var $=function(s){return document.querySelector(s)};
 var app=$('#app');
-var E={},ORDER=[],BY_B={},CL={},NAME={},BACK={},LINK_RE=null;
+var E={},ORDER=[],BY_B={},CL={},BACK={};
 var BOARDS=KB.boards.slice().sort(function(a,b){return a.board<b.board?-1:1});
 var META=KB.meta||{};
-var STOP=(META.stop||[]).reduce(function(m,x){m[x]=1;return m},{});
+var LINKS=META.entryLinks||{};
+var STOP=new Set((META.stop||[]).concat(LINKS.stop||[]));
 
 /* ---------- 数据索引 ---------- */
 BOARDS.forEach(function(b){
@@ -22,18 +23,71 @@ BOARDS.forEach(function(b){
     if(CL[e.cid])CL[e.cid].items.push(e.id);
   });
 });
-function reg(name,id){
-  name=String(name||'').replace(/[《》“”]/g,'').trim();
-  if(name.length<2||STOP[name])return;
-  if(!NAME[name])NAME[name]=id;
+function nameKey(s){return String(s||'').replace(/[《》“”]/g,'').trim()}
+function reg(index,name,id,rank){
+  if(!name)return;
+  var group=index.get(name);
+  if(!group||rank>group.rank){index.set(name,{rank:rank,ids:new Set([id])});return}
+  if(rank===group.rank)group.ids.add(id);
 }
-ORDER.forEach(function(id){reg(E[id].t,id)});
-ORDER.forEach(function(id){(E[id].alias||[]).forEach(function(a){reg(a,id)})});
-(function(){
-  var names=Object.keys(NAME).sort(function(a,b){return b.length-a.length});
-  if(names.length)LINK_RE=new RegExp(names.map(function(n){return n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}).join('|'),'g');
-})();
-function findId(t){t=String(t||'').replace(/[《》“”]/g,'').trim();return NAME[t]||null}
+function unique(index,name){
+  var group=index.get(name);
+  return group&&group.ids.size===1?group.ids.values().next().value:null;
+}
+var DECLARED=new Map(),PLAIN=new Map(),BOOK=new Map(),SCOPED=new Map();
+var BOOK_SPAN=/《[^《》\n]*(?:《[^《》\n]*》[^《》\n]*)*》/g;
+function singleBook(s){return /^《[^《》]+》$/.test(s)}
+ORDER.forEach(function(id){
+  var e=E[id];
+  reg(DECLARED,e.t.trim(),id,4);
+  reg(DECLARED,nameKey(e.t),id,3);
+  reg(PLAIN,nameKey(e.t),id,singleBook(e.t)?3:4);
+  var books=e.t.match(BOOK_SPAN)||[];
+  books.forEach(function(book){
+    var tail=e.t.slice(e.t.indexOf(book)+book.length);
+    // A work named in a longer entry can be linked, with dedicated pages taking precedence.
+    var rank=book===e.t?4:books.length===1&&/^(?:[（(][^）)]+[）)])?$/.test(tail)?3:1;
+    reg(BOOK,book,id,rank);
+  });
+  (e.alias||[]).forEach(function(a){
+    reg(DECLARED,a.trim(),id,2);
+    reg(DECLARED,nameKey(a),id,1);
+    if(singleBook(a))reg(BOOK,a,id,2);
+    reg(PLAIN,nameKey(a),id,1);
+  });
+});
+(LINKS.names||[]).forEach(function(row){
+  var label=row[0],id=row[1];
+  reg(singleBook(label)?BOOK:PLAIN,label,id,5);
+});
+var AMBIGUOUS=new Set(LINKS.ambiguousBooks||[]),QUALIFIED=new Map(),BOOK_NOTES=new Map();
+var CHAPTERS=new Set(LINKS.chapterBooks||[]);
+(LINKS.qualifiedBooks||[]).forEach(function(row){
+  if(!QUALIFIED.has(row[0]))QUALIFIED.set(row[0],[]);
+  QUALIFIED.get(row[0]).push([row[1],row[2]]);
+});
+(LINKS.bookNotes||[]).forEach(function(row){
+  if(!BOOK_NOTES.has(row[0]))BOOK_NOTES.set(row[0],new Map());
+  BOOK_NOTES.get(row[0]).set(row[1],row[2]);
+});
+(LINKS.contexts||[]).forEach(function(row){
+  var id=row[0],label=row[1],to=row[2],group=SCOPED.get(id);
+  if(!group){group=new Map();SCOPED.set(id,group)}
+  group.set(label,to);
+});
+function matcher(names){
+  var keys=Array.from(new Set(names)).filter(function(n){return n.length>=2});
+  keys.sort(function(a,b){return b.length-a.length});
+  return keys.length?new RegExp(keys.map(function(n){return n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}).join('|'),'g'):null;
+}
+var plainNames=Array.from(PLAIN.keys()).concat(Array.from(STOP));
+var LINK_RE=matcher(plainNames);
+var SCOPED_RE=new Map();
+SCOPED.forEach(function(group,id){
+  var extra=Array.from(group.keys()).filter(function(n){return !singleBook(n)&&!PLAIN.has(n)&&!STOP.has(n)});
+  if(extra.length)SCOPED_RE.set(id,matcher(plainNames.concat(extra)));
+});
+function findId(t){return unique(DECLARED,String(t||'').trim())||unique(DECLARED,nameKey(t))}
 ORDER.forEach(function(id){
   (E[id].rel||[]).forEach(function(r){
     var to=findId(r.t); if(to&&to!==id){(BACK[to]=BACK[to]||[]).push({id:id,n:r.n})}
@@ -42,18 +96,79 @@ ORDER.forEach(function(id){
 
 /* ---------- 文本处理 ---------- */
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-function fmt(s,self){
-  var h=esc(s).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>');
-  h=h.replace(/〔(\d\d)〕/g,function(m,b){return BY_B[b]?'<a class="lk" href="#b'+b+'">〔'+b+'〕</a>':m});
-  if(!LINK_RE)return h;
-  var seen={};
-  return withPy(h.split(/(<[^>]+>)/).map(function(seg){
-    if(seg.charAt(0)==='<')return seg;
-    return seg.replace(LINK_RE,function(m){
-      var id=NAME[m]; if(!id||id===self||seen[id])return m; seen[id]=1;
-      return '<a class="lk" href="#e-'+id+'">'+m+'</a>';
-    });
-  }).join(''),self);
+function fmt(s,self,context,annotate){
+  var raw=String(s==null?'':s),em=[],plain=raw.replace(/\*\*(.+?)\*\*/g,function(m,t,offset){
+    var start=offset-4*em.length;
+    em.push([start,start+t.length]);
+    return t;
+  });
+  var source=context||self,seen=new Set(),group=SCOPED.get(source),linkRe=SCOPED_RE.get(source)||LINK_RE;
+  function styled(start,end){
+    var h='',pos=start;
+    for(var i=0;i<em.length&&pos<end;i++){
+      var a=em[i][0],b=em[i][1];
+      if(b<=pos||a>=end)continue;
+      if(a>pos)h+=esc(plain.slice(pos,a));
+      h+='<strong>'+esc(plain.slice(Math.max(pos,a),Math.min(b,end)))+'</strong>';
+      pos=b;
+    }
+    return (h+esc(plain.slice(pos,end))).replace(/\n/g,'<br>');
+  }
+  function link(start,end,id){
+    var h=styled(start,end);
+    if(!id||id===self||seen.has(id))return h;
+    seen.add(id);return '<a class="lk" href="#e-'+id+'">'+h+'</a>';
+  }
+  function target(label,isBook,start,end){
+    if(isBook){
+      var notes=BOOK_NOTES.get(label),note=notes&&plain.slice(end).match(/^\s*[（(]([^）)]+)[）)]/);
+      if(note&&notes.has(note[1].trim()))return notes.get(note[1].trim());
+      var qualified=(QUALIFIED.get(label)||[]).find(function(row){
+        return plain.slice(0,start).trimEnd().endsWith(row[0]);
+      });
+      if(qualified)return qualified[1];
+    }
+    if(group&&group.has(label))return group.get(label);
+    if(!isBook)return STOP.has(label)?null:unique(PLAIN,label);
+    if(AMBIGUOUS.has(label))return null;
+    if(BOOK.has(label))return unique(BOOK,label);
+    var chapter=label.indexOf('·');
+    var volume=chapter>0?label.slice(0,chapter)+'》':null;
+    return CHAPTERS.has(volume)?unique(BOOK,volume):null;
+  }
+  function prose(start,end){
+    var h='',pos=start,chunk=plain.slice(start,end);
+    var tokens=/〔(\d\d)〕/g;
+    for(var board of chunk.matchAll(tokens)){
+      var a=start+board.index,b=a+board[0].length;
+      h+=words(pos,a);
+      h+=BY_B[board[1]]?'<a class="lk" href="#b'+board[1]+'">'+styled(a,b)+'</a>':styled(a,b);
+      pos=b;
+    }
+    return h+words(pos,end);
+  }
+  function words(start,end){
+    if(!linkRe||end<=start)return styled(start,end);
+    var h='',pos=start,latin=/[\p{Script=Latin}\p{N}_]/u;
+    for(var match of plain.slice(start,end).matchAll(linkRe)){
+      var label=match[0],a=start+match.index,b=a+label.length;
+      var embedded=(latin.test(label.charAt(0))&&latin.test(plain.charAt(a-1)))||
+        (latin.test(label.slice(-1))&&latin.test(plain.charAt(b)));
+      h+=styled(pos,a)+link(a,b,embedded?null:target(label,false));
+      pos=b;
+    }
+    return h+styled(pos,end);
+  }
+  var exact=plain.trim();
+  var pinyinId=annotate===false?null:self;
+  if(exact.length===1&&group&&group.has(exact))return withPy(link(0,plain.length,group.get(exact)),pinyinId);
+  var h='',pos=0;
+  for(var book of plain.matchAll(BOOK_SPAN)){
+    var start=book.index,end=start+book[0].length;
+    h+=prose(pos,start)+link(start,end,target(book[0],true,start,end));
+    pos=end;
+  }
+  return withPy(h+prose(pos,plain.length),pinyinId);
 }
 function withPy(h,self){return self?addPy(h,self):h}
 /* ---------- 生僻字注音 ----------
@@ -250,7 +365,7 @@ function vBoard(bid){
     var es=c.items.map(function(id){used[id]=1;return E[id]}).filter(passes);
     if(!es.length)return;
     h+='<section class="cl" id="c-'+c.cid+'"><div class="cl-h"><h2>'+esc(c.name)+'</h2><span class="sub">'+es.length+' 条</span></div>';
-    if(c.line)h+='<p class="cl-line">'+fmt(c.line)+'</p>';
+    if(c.line)h+='<p class="cl-line">'+fmt(c.line,null,'cluster:'+c.cid)+'</p>';
     h+='<div class="list">'+es.map(item).join('')+'</div></section>';
   });
   var rest=b.entries.filter(function(e){return !used[e.id]}).filter(passes);
@@ -280,11 +395,11 @@ function vEntry(id){
     h+='<button class="veil" data-act="show">只看标题，先独立回忆：'+(e.kind==='合称'?'全部成员是谁，各有什么代表作？':'是什么（时代、身份或性质）、有什么（代表作、内容、成员）、为什么重要？')+'<br>最好在纸上或心里说完整，再点这里看答案</button>';
   }else{
     if(e.one)h+='<p>'+fmt(e.one,id)+'</p>';
-    if(c&&c.line)h+='<p class="cl-line">所在线索：'+fmt(c.line,id)+'</p>';
+    if(c&&c.line)h+='<p class="cl-line">所在线索：'+fmt(c.line,id,'cluster:'+c.cid)+'</p>';
     if(e.exq&&e.exq.length){
       h+='<div class="sec exq"><h3>交大真题怎么考</h3>'+e.exq.map(function(x){
         var r='<div class="exq-i"><div><span class="tag ex">'+esc(x.y||'')+esc(x.type||'')+'</span> '+fmt(x.q||'',id)+'</div>';
-        if(x.o&&x.o.length)r+='<div class="note">'+x.o.map(esc).join('　')+'</div>';
+        if(x.o&&x.o.length)r+='<div class="note">'+x.o.map(function(option){return x.a?fmt(option,id):esc(option)}).join('　')+'</div>';
         if(x.a)r+='<div>答案：<b>'+fmt(x.a,id)+'</b></div>';
         if(x.pt)r+='<div>考点：'+fmt(x.pt,id)+'</div>';
         if(x.ctx)r+='<div class="note">语境：'+fmt(x.ctx,id)+'</div>';
@@ -300,9 +415,18 @@ function vEntry(id){
     if(e.mix)h+='<div class="sec"><h3>易混与干扰项</h3><div>'+fmt(e.mix,id)+'</div></div>';
     if(e.more)h+='<div class="sec"><h3>延伸</h3><div>'+fmt(e.more,id)+'</div></div>';
     if(e.mcq&&e.mcq.length)h+='<div class="sec" id="mcqsec">'+mcqBlock(e)+'</div>';
-    var rel=(e.rel||[]).map(function(r){var to=findId(r.t);return '<li>'+(to?'<a href="#e-'+to+'">'+esc(r.t)+'</a>':'<b>'+esc(r.t)+'</b>')+(r.n?'：'+fmt(r.n,id):'')+'</li>'});
-    var seen={};(e.rel||[]).forEach(function(r){var to=findId(r.t);if(to)seen[to]=1});
-    (BACK[id]||[]).forEach(function(x){if(seen[x.id])return;seen[x.id]=1;rel.push('<li><a href="#e-'+x.id+'">'+esc(E[x.id].t)+'</a>'+(x.n?'：'+fmt(x.n,id):'')+'</li>')});
+    var rel=[],seen={};(e.rel||[]).forEach(function(r){
+      var to=findId(r.t);
+      if(to===id)return;
+      if(to)seen[to]=1;
+      rel.push('<li>'+(to?'<a href="#e-'+to+'">'+esc(r.t)+'</a>':'<b>'+esc(r.t)+'</b>')+(r.n?'：'+fmt(r.n,id):'')+'</li>');
+    });
+    (BACK[id]||[]).forEach(function(x){
+      if(seen[x.id])return;
+      seen[x.id]=1;
+      rel.push('<li><a href="#e-'+x.id+'">'+esc(E[x.id].t)+'</a>'+
+        (x.n?' <span class="note">（来源页说明：'+fmt(x.n,id,x.id)+'）</span>':'')+'</li>');
+    });
     if(rel.length)h+='<div class="sec rel"><h3>关联与串联</h3><ul>'+rel.join('')+'</ul></div>';
   }
   var cur=mark(id),s=st(id);
@@ -318,11 +442,12 @@ function vEntry(id){
 }
 function mcqBlock(e){
   var pick=shuffle(e.mcq.map(function(q,i){return i})).slice(0,2);
-  return '<h3>选择题练手（本条共 '+e.mcq.length+' 道，随机出 '+pick.length+' 道）</h3>'+pick.map(function(i){return qHtml(e.mcq[i],e.id+'-'+i,e.id)}).join('')+(e.mcq.length>2?'<button class="btn" data-act="moreq">换两道</button>':'');
+  return '<h3>选择题练手（本条共 '+e.mcq.length+' 道，随机出 '+pick.length+' 道）</h3>'+pick.map(function(i){return qHtml(e.mcq[i],e.id+'-'+i,e.id,true)}).join('')+(e.mcq.length>2?'<button class="btn" data-act="moreq">换两道</button>':'');
 }
-function qHtml(q,key,eid){
+function qHtml(q,key,eid,onEntry){
   var idx=shuffle([0,1,2,3].slice(0,q.o.length));
-  return '<div class="q" data-q="'+key+'" data-e="'+(eid||'')+'"><div>'+esc(q.q)+'</div>'+idx.map(function(i){return '<button class="opt" data-ok="'+(i===q.a?1:0)+'">'+esc(q.o[i])+'</button>'}).join('')+'<div class="why" hidden>'+(q.k?'<span class="tag">设问点：'+esc(q.k)+'</span> ':'')+esc(q.w||'')+(eid?' <a href="#e-'+eid+'">看词条</a>':'')+'</div></div>';
+  var explanation=onEntry?fmt(q.w,eid,null,false):esc(q.w||'');
+  return '<div class="q" data-q="'+key+'" data-e="'+(eid||'')+'"><div>'+esc(q.q)+'</div>'+idx.map(function(i){return '<button class="opt" data-ok="'+(i===q.a?1:0)+'">'+esc(q.o[i])+'</button>'}).join('')+'<div class="why" hidden>'+(q.k?'<span class="tag">设问点：'+esc(q.k)+'</span> ':'')+explanation+(eid&&!onEntry?' <a href="#e-'+eid+'">看词条</a>':'')+'</div></div>';
 }
 
 /* ---------- 视图：合称 ---------- */
