@@ -362,7 +362,55 @@ function vRules(){
     if(r.type==='p')h+='<p>'+fmt(r.text)+'</p>';
     else{h+='<h2>'+esc(r.name)+'</h2><div class="tw"><table>'+r.rows.map(function(row,i){return '<tr>'+row.map(function(x){return i?'<td>'+fmt(x)+'</td>':'<th>'+esc(x)+'</th>'}).join('')+'</tr>'}).join('')+'</table></div>'}
   });
-  app.innerHTML=h;
+  app.innerHTML='<div class="chips"><button class="chip" data-rj="1">跳到：历年真题考点</button></div>'+h+'<div id="rules-pts">'+examPts()+'</div>';
+}
+/* 历年真题考点：数据来自词条的 exq 字段 */
+var RV='cat',RT='',RB='';
+function examPts(){
+  var all=[];ORDER.forEach(function(id){(E[id].exq||[]).forEach(function(x){all.push({id:id,y:x.y||'',type:x.type||'',pt:x.pt||'',q:x.q||'',ctx:x.ctx||''})})});
+  var ys={};all.forEach(function(x){if(x.y)ys[x.y]=1});ys=Object.keys(ys).sort();
+  var it=all.filter(function(x){return !RT||x.type===RT});
+  var h='<h2>历年真题考点（'+(ys[0]||'')+'–'+(ys[ys.length-1]||'')+'）</h2><p class="sub">据回忆版逐题挂到词条，共 '+all.length+' 条记录（名解 '+all.filter(function(x){return x.type==='名解'}).length+'，选择 '+all.filter(function(x){return x.type==='选择'}).length+'）。回忆版有缺漏，个别届次题目不全。点词条名可跳过去，词条页“交大真题怎么考”有题干和语境。</p>';
+  h+='<div class="chips">'+[['cat','按分类'],['year','按届别']].map(function(v){return '<button class="chip'+(RV===v[0]?' on':'')+'" data-rv="'+v[0]+'">'+v[1]+'</button>'}).join('')+'<span style="width:10px"></span>'+[['','全部题型'],['名解','名解'],['选择','选择']].map(function(v){return '<button class="chip'+(RT===v[0]?' on':'')+'" data-rt="'+v[0]+'">'+v[1]+'</button>'}).join('')+'</div>';
+  /* 板块 × 届别 分布表 */
+  var cnt={},tot={},mx=1,seenq={};it.forEach(function(x){var b=E[x.id].b,sk=b+'|'+x.y+'|'+x.type+'|'+(x.q||x.id);if(seenq[sk])return;seenq[sk]=1;cnt[b]=cnt[b]||{};cnt[b][x.y]=(cnt[b][x.y]||0)+1;tot[b]=(tot[b]||0)+1;if(cnt[b][x.y]>mx)mx=cnt[b][x.y]});
+  var bs=BOARDS.map(function(b){return b.board}).filter(function(b){return tot[b]});
+  h+='<h3>各板块逐届题数</h3><p class="sub">颜色越深题越多；点板块名只看该板块。</p><div class="tw"><table class="hm"><tr><th class="hm-b">板块</th>'+ys.map(function(y){return '<th>'+esc(y.replace(/届$/,'').slice(2))+'</th>'}).join('')+'<th>合计</th></tr>';
+  bs.forEach(function(b){
+    h+='<tr><th class="hm-b"><a href="javascript:void 0" data-rb="'+b+'">'+b+' '+esc(BY_B[b].title)+'</a></th>'+ys.map(function(y){var n=(cnt[b]||{})[y]||0;return '<td style="text-align:center;'+(n?'background:rgba(37,99,235,'+(0.12+0.6*n/mx).toFixed(2)+')':'')+'">'+(n||'')+'</td>'}).join('')+'<td style="text-align:center"><b>'+tot[b]+'</b></td></tr>';
+  });
+  h+='</table></div><p class="sub">表头为届别后两位，如 26 指 2026 届。</p>';
+  if(RB)h+='<div class="chips"><button class="chip on" data-rb="">只看：'+RB+' '+esc(BY_B[RB].title)+'　×</button></div>';
+  var show=it.filter(function(x){return !RB||E[x.id].b===RB});
+  function tags(xs){return xs.map(function(x){return '<span class="tag">'+esc(x.y.replace(/届$/,''))+' '+esc(x.type)+'</span>'}).join('')}
+  function line(id,xs,withBoard){
+    var e=E[id],pts={};xs.forEach(function(x){if(x.pt)pts[x.pt]=1});
+    return '<div class="it"><span class="it-m"><span class="it-t"><a href="#e-'+id+'">'+esc(e.t)+'</a>'+(withBoard?'<span class="tag">'+e.b+' '+esc(BY_B[e.b].title)+'</span>':'')+tags(xs)+'</span>'+(Object.keys(pts).length?'<span class="it-o">考点：'+esc(Object.keys(pts).join('；'))+'</span>':'')+'</span></div>';
+  }
+  if(RV==='cat'){
+    h+='<h3>按分类（板块 › 小类，按考过次数排序）</h3>';
+    bs.filter(function(b){return !RB||b===RB}).forEach(function(b){
+      var xs=show.filter(function(x){return E[x.id].b===b});if(!xs.length)return;
+      var byc={};xs.forEach(function(x){var c=E[x.id].cid;(byc[c]=byc[c]||{});(byc[c][x.id]=byc[c][x.id]||[]).push(x)});
+      h+='<details'+(RB?' open':'')+'><summary>'+b+' '+esc(BY_B[b].title)+'　'+xs.length+' 题 · '+Object.keys(byc).reduce(function(n,c){return n+Object.keys(byc[c]).length},0)+' 个词条</summary>';
+      BY_B[b].clusters.forEach(function(c){
+        var m=byc[c.cid];if(!m)return;
+        var ids=Object.keys(m).sort(function(a,z){return m[z].length-m[a].length||(m[z][0].y>m[a][0].y?1:-1)});
+        h+='<h4 style="margin:10px 0 4px">'+esc(c.name)+'　<span class="sub">'+ids.reduce(function(n,i){return n+m[i].length},0)+' 题</span></h4><div class="list">'+ids.map(function(i){return line(i,m[i].sort(function(a,z){return a.y<z.y?1:-1}))}).join('')+'</div>';
+      });
+      h+='</details>';
+    });
+  }else{
+    h+='<h3>按届别</h3>';
+    ys.slice().reverse().forEach(function(y,k){
+      var xs=show.filter(function(x){return x.y===y});if(!xs.length)return;
+      /* 同一道题挂两个词条时合并成一行 */
+      var g={},ks=[];xs.forEach(function(x){var k=x.type+'|'+(x.q||x.id);if(!g[k]){g[k]={x:x,ids:[]};ks.push(k)}if(g[k].ids.indexOf(x.id)<0)g[k].ids.push(x.id)});
+      ks.sort(function(a,z){var p=g[a].x,q=g[z].x;return (p.type===q.type?0:(p.type==='名解'?-1:1))||(E[p.id].b<E[q.id].b?-1:1)});
+      h+='<details'+(k===0?' open':'')+'><summary>'+esc(y)+'　'+ks.length+' 题</summary><div class="list">'+ks.map(function(k){var o=g[k],e=E[o.ids[0]];return '<div class="it"><span class="it-m"><span class="it-t"><span class="tag" style="margin:0 6px 0 0">'+esc(o.x.type)+'</span>'+o.ids.map(function(i){return '<a href="#e-'+i+'">'+esc(E[i].t)+'</a>'}).join('、')+'<span class="tag">'+e.b+' '+esc(BY_B[e.b].title)+'</span></span>'+(o.x.pt?'<span class="it-o">考点：'+esc(o.x.pt)+'</span>':'')+'</span></div>'}).join('')+'</div></details>';
+    });
+  }
+  return h;
 }
 
 /* ---------- 视图：学习流、自测 ---------- */
@@ -489,6 +537,8 @@ function route(){
 window.addEventListener('hashchange',route);
 $('#q').addEventListener('input',function(){SQ=this.value;if(location.hash!=='#search')location.hash='#search';else vSearch(SQ)});
 document.addEventListener('click',function(ev){
+  var rj=ev.target.closest('[data-rj]');if(rj){var bx=document.getElementById('rules-pts');if(bx)bx.scrollIntoView();return}
+  var rq=ev.target.closest('[data-rv],[data-rt],[data-rb]');if(rq){if(rq.dataset.rv!==undefined)RV=rq.dataset.rv;else if(rq.dataset.rt!==undefined)RT=rq.dataset.rt;else RB=rq.dataset.rb;var box=document.getElementById('rules-pts');if(box)box.innerHTML=examPts();ev.preventDefault();return}
   var sb=ev.target.closest('[data-sb],[data-sp]');if(sb){if(sb.dataset.sb!==undefined)SB=sb.dataset.sb;else SP=+sb.dataset.sp;vStar();return}
   var t=ev.target.closest('[data-rate],[data-act],[data-f],[data-cb],.opt');if(!t){if(!ev.target.closest('.rate'))pickRate(null);return}
   var hsh=location.hash.slice(1);
