@@ -415,17 +415,21 @@ function vEntry(id){
     if(e.mix)h+='<div class="sec"><h3>易混与干扰项</h3><div>'+fmt(e.mix,id)+'</div></div>';
     if(e.more)h+='<div class="sec"><h3>延伸</h3><div>'+fmt(e.more,id)+'</div></div>';
     if(e.mcq&&e.mcq.length)h+='<div class="sec" id="mcqsec">'+mcqBlock(e)+'</div>';
+    function related(label,to,n,source){
+      var link=to?'<a href="#e-'+to+'">'+esc(label)+'</a>':'<b>'+esc(label)+'</b>';
+      var attribution=source?' title="说明来自词条 '+esc(E[source].t)+'"':'';
+      return '<li>'+link+(n?'：<span'+attribution+'>'+fmt(n,id,source)+'</span>':'')+'</li>';
+    }
     var rel=[],seen={};(e.rel||[]).forEach(function(r){
       var to=findId(r.t);
       if(to===id)return;
       if(to)seen[to]=1;
-      rel.push('<li>'+(to?'<a href="#e-'+to+'">'+esc(r.t)+'</a>':'<b>'+esc(r.t)+'</b>')+(r.n?'：'+fmt(r.n,id):'')+'</li>');
+      rel.push(related(r.t,to,r.n));
     });
     (BACK[id]||[]).forEach(function(x){
       if(seen[x.id])return;
       seen[x.id]=1;
-      rel.push('<li><a href="#e-'+x.id+'">'+esc(E[x.id].t)+'</a>'+
-        (x.n?' <span class="note">（来源页说明：'+fmt(x.n,id,x.id)+'）</span>':'')+'</li>');
+      rel.push(related(E[x.id].t,x.id,x.n,x.id));
     });
     if(rel.length)h+='<div class="sec rel"><h3>关联与串联</h3><ul>'+rel.join('')+'</ul></div>';
   }
