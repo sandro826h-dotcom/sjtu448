@@ -75,18 +75,37 @@ var CHAPTERS=new Set(LINKS.chapterBooks||[]);
   if(!group){group=new Map();SCOPED.set(id,group)}
   group.set(label,to);
 });
+/* 候选词按首字索引；渲染时找出所有位置的全部候选，再按“长词优先、靠前优先”挑不重叠的，
+   避免短词抢先吃掉长词的开头（如“入世”吃掉“世界文化遗产”的“世”）。 */
 function matcher(names){
-  var keys=Array.from(new Set(names)).filter(function(n){return n.length>=2});
-  keys.sort(function(a,b){return b.length-a.length});
-  return keys.length?new RegExp(keys.map(function(n){return n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}).join('|'),'g'):null;
+  var m=new Map();
+  Array.from(new Set(names)).forEach(function(n){
+    if(n.length<2)return;var c=n.charAt(0),g=m.get(c);
+    if(!g){g={lens:[],set:new Set()};m.set(c,g)}
+    g.set.add(n);if(g.lens.indexOf(n.length)<0)g.lens.push(n.length);
+  });
+  m.forEach(function(g){g.lens.sort(function(a,b){return b-a})});
+  return m.size?m:null;
 }
-var plainNames=Array.from(PLAIN.keys()).concat(Array.from(STOP));
+/* 多义（无法唯一定位）的普通名称不参与匹配，免得它挡住里面能唯一定位的短名；按词条另设的语境规则仍会加回 */
+var plainNames=Array.from(PLAIN.keys()).filter(function(n){return PLAIN.get(n).ids.size===1}).concat(Array.from(STOP));
 var LINK_RE=matcher(plainNames);
 var SCOPED_RE=new Map();
 SCOPED.forEach(function(group,id){
-  var extra=Array.from(group.keys()).filter(function(n){return !singleBook(n)&&!PLAIN.has(n)&&!STOP.has(n)});
+  var extra=Array.from(group.keys()).filter(function(n){return !singleBook(n)&&!STOP.has(n)&&!(PLAIN.has(n)&&PLAIN.get(n).ids.size===1)});
   if(extra.length)SCOPED_RE.set(id,matcher(plainNames.concat(extra)));
 });
+function pickMatches(text,m){
+  var c=[];
+  for(var i=0;i<text.length;i++){
+    var g=m.get(text.charAt(i));if(!g)continue;
+    for(var k=0;k<g.lens.length;k++){var L=g.lens[k];if(i+L<=text.length&&g.set.has(text.substr(i,L)))c.push([i,i+L])}
+  }
+  c.sort(function(x,y){return (y[1]-y[0])-(x[1]-x[0])||x[0]-y[0]});
+  var used=new Uint8Array(text.length),out=[];
+  c.forEach(function(x){for(var j=x[0];j<x[1];j++)if(used[j])return;for(j=x[0];j<x[1];j++)used[j]=1;out.push(x)});
+  return out.sort(function(x,y){return x[0]-y[0]});
+}
 function findId(t){return unique(DECLARED,String(t||'').trim())||unique(DECLARED,nameKey(t))}
 ORDER.forEach(function(id){
   (E[id].rel||[]).forEach(function(r){
@@ -150,13 +169,14 @@ function fmt(s,self,context,annotate){
   function words(start,end){
     if(!linkRe||end<=start)return styled(start,end);
     var h='',pos=start,latin=/[\p{Script=Latin}\p{N}_]/u;
-    for(var match of plain.slice(start,end).matchAll(linkRe)){
-      var label=match[0],a=start+match.index,b=a+label.length;
+    var seg=plain.slice(start,end);
+    pickMatches(seg,linkRe).forEach(function(mt){
+      var a=start+mt[0],b=start+mt[1],label=seg.slice(mt[0],mt[1]);
       var embedded=(latin.test(label.charAt(0))&&latin.test(plain.charAt(a-1)))||
         (latin.test(label.slice(-1))&&latin.test(plain.charAt(b)));
       h+=styled(pos,a)+link(a,b,embedded?null:target(label,false));
       pos=b;
-    }
+    });
     return h+styled(pos,end);
   }
   var exact=plain.trim();
