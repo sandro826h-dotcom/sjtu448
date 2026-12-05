@@ -193,7 +193,7 @@ function fmt(s,self,context,annotate){
 function withPy(h,self){return self?addPy(h,self):h}
 /* ---------- 生僻字注音 ----------
    词条的 py 字段由 tools/make_pinyin.py 生成（常用 4000 字以外的字，按上下文定读音）；
-   PYW 是常用字特殊读音的人名、地名、官名。每个词条页同一个字只在第一次出现时注音（标题另算）。 */
+   PYW 是常用字特殊读音的人名、地名、官名。每处出现都注音。 */
 var PYW={'单于':'chán yú','冒顿':'mò dú','吐蕃':'tǔ bō','吐谷浑':'tǔ yù hún','龟兹':'qiū cí','月氏':'ròu zhī','阏氏':'yān zhī','可汗':'kè hán','大宛':'dà yuān','番禺':'pān yú','万俟':'mò qí','尉迟':'yù chí','澹台':'tán tái','皋陶':'gāo yáo','郦食其':'lì yì jī','金日磾':'jīn mì dī','身毒':'yuān dú','句践':'gōu jiàn','契丹':'qì dān','仆射':'pú yè','阿房宫':'ē páng gōng','会稽':'kuài jī','朝歌':'zhāo gē','叶公':'shè gōng','秦桧':'qín huì','伍员':'wǔ yún','令狐':'líng hú','解缙':'xiè jìn','曾参':'zēng shēn','纶巾':'guān jīn','洗马':'xiǎn mǎ','乐毅':'yuè yì','女娲':'nǚ wā','甪里':'lù lǐ','莘莘':'shēn shēn','鄱阳':'pó yáng','亳州':'bó zhōu','六安':'lù ān','蚌埠':'bèng bù','涪陵':'fú líng','暹罗':'xiān luó','大月氏':'dà ròu zhī'};
 var PYRE=new RegExp(Object.keys(PYW).sort(function(a,b){return b.length-a.length}).join('|')+'|[\u4e00-\u9fff]','g'),PYSEEN={};
 function rb(c,p){return '<ruby>'+c+'<rt>'+p+'</rt></ruby>'}
@@ -203,8 +203,8 @@ function addPy(h,id){
   return h.split(/(<[^>]+>)/).map(function(seg){
     if(seg.charAt(0)==='<')return seg;
     return seg.replace(PYRE,function(w){
-      if(w.length>1){if(PYSEEN['w'+w])return w;PYSEEN['w'+w]=1;var ps=PYW[w].split(' ');return w.split('').map(function(c,i){return rb(c,ps[i])}).join('')}
-      if(!m[w]||PYSEEN[w])return w;PYSEEN[w]=1;return rb(w,m[w]);
+      if(w.length>1){var ps=PYW[w].split(' ');return w.split('').map(function(c,i){return rb(c,ps[i])}).join('')}
+      if(!m[w])return w;return rb(w,m[w]);
     });
   }).join('');
 }
