@@ -135,8 +135,10 @@ function fmt(s,self,context,annotate){
   }
   function link(start,end,id){
     var h=styled(start,end);
-    if(!id||id===self||seen.has(id))return h;
-    seen.add(id);return '<a class="lk" href="#e-'+id+'">'+h+'</a>';
+    /* 同一字段里同一文字只链一次；不同文字指向同一词条（如“左丘明”和“《左传》”）各链各的 */
+    var key=id+'|'+plain.slice(start,end);
+    if(!id||id===self||seen.has(key))return h;
+    seen.add(key);return '<a class="lk" href="#e-'+id+'">'+h+'</a>';
   }
   function target(label,isBook,start,end){
     if(isBook){
