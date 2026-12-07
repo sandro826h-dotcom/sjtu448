@@ -590,13 +590,17 @@ function vTest(){
   app.innerHTML=h;
 }
 function vQuiz(){
-  var pool=ORDER.filter(function(id){return E[id].mcq&&E[id].mcq.length&&(st(id)||E[id].p===1)});
-  if(pool.length<10)pool=ORDER.filter(function(id){return E[id].mcq&&E[id].mcq.length});
+  /* 随机练习只抽不重复的题（dup 是别的词条里已有的同一道题），并避开最近练过的 300 道 */
+  var RK='sjtu448.recentq',recent=[];try{recent=JSON.parse(localStorage.getItem(RK)||'[]')}catch(e){}
+  function qs(id){var a=(E[id].mcq||[]).filter(function(q){return !q.dup});var b=a.filter(function(q){return recent.indexOf(id+'|'+q.q)<0});return b.length?b:a}
+  var pool=ORDER.filter(function(id){return qs(id).length&&(st(id)||E[id].p===1)});
+  if(pool.length<10)pool=ORDER.filter(function(id){return qs(id).length});
   var byb={};shuffle(pool).forEach(function(id){(byb[E[id].b]=byb[E[id].b]||[]).push(id)});
   var pick=shuffle(Object.keys(byb)).slice(0,10).map(function(b){return byb[b][0]});
   if(pick.length<10)pick=pick.concat(shuffle(pool.filter(function(id){return pick.indexOf(id)<0})).slice(0,10-pick.length));
   var h='<h1>选择题 10 道</h1><p class="sub">每道来自不同板块。答错的词条会自动记为“不会”，进入明天的复习。</p>';
-  pick.forEach(function(id,i){var qs=E[id].mcq,q=qs[Math.floor(Math.random()*qs.length)];h+='<div class="card q-wrap" style="margin:10px 0"><b>'+(i+1)+'.</b> <span class="note">'+esc(BY_B[E[id].b].title)+'</span>'+qHtml(q,'quiz-'+i,id)+'</div>'});
+  pick.forEach(function(id,i){var cand=qs(id),q=cand[Math.floor(Math.random()*cand.length)];recent.push(id+'|'+q.q);h+='<div class="card q-wrap" style="margin:10px 0"><b>'+(i+1)+'.</b> <span class="note">'+esc(BY_B[E[id].b].title)+'</span>'+qHtml(q,'quiz-'+i,id)+'</div>'});
+  try{localStorage.setItem(RK,JSON.stringify(recent.slice(-300)))}catch(e){}
   h+='<div class="row"><a class="btn pri" href="#quiz" data-act="again">再来 10 道</a><span id="score" class="sub"></span></div>';
   app.innerHTML=h;
 }
