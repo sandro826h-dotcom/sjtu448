@@ -411,7 +411,7 @@ function vEntry(id){
   var b=BY_B[e.b],c=CL[e.cid],h='';
   if(FLOW&&FLOW.q[FLOW.i]===id)h+='<p class="note">“'+esc(FLOW.name)+'”第 '+(FLOW.i+1)+' / '+FLOW.q.length+' 条。点关联词条去看也没关系，顶部会有“回到当前条”。<a href="#home" data-act="exit">结束本轮</a></p>';
   h+='<p class="crumb"><a href="#home">首页</a> › <a href="#b'+e.b+'">'+esc(b.title)+'</a>'+(c?' › '+esc(c.name):'')+'</p>';
-  PYSEEN={};h+='<div class="tline"><h1>'+addPy(esc(e.t),id)+'</h1><button class="starbtn'+(starred(id)?' on':'')+'" data-act="star" title="收藏（快捷键 S）" aria-pressed="'+starred(id)+'">'+(starred(id)?'★ 已收藏':'☆ 收藏')+'</button></div><div>'+tags(e)+'</div>';PYSEEN={};
+  PYSEEN={};h+='<div class="tline"><h1>'+addPy(esc(e.t),id)+'</h1><button class="starbtn'+(starred(id)?' on':'')+'" data-act="star" title="收藏（快捷键 S）" aria-pressed="'+starred(id)+'">'+(starred(id)?'★ 已收藏':'☆ 收藏')+'</button></div>'+(e.en?'<div class="en-t" lang="en">'+esc(e.en)+'</div>':'')+'<div>'+tags(e)+'</div>';PYSEEN={};
   var hide=S.cfg.hide&&!SHOWN[id];
   if(hide){
     h+='<button class="veil" data-act="show">只看标题，先独立回忆：'+(e.kind==='合称'?'全部成员是谁，各有什么代表作？':'是什么（时代、身份或性质）、有什么（代表作、内容、成员）、为什么重要？')+'<br>最好在纸上或心里说完整，再点这里看答案</button>';
@@ -609,7 +609,7 @@ function vQuiz(){
 function vSearch(q){
   q=q.trim();var h='<h1>搜索：'+esc(q)+'</h1>';
   if(q){
-    var a=[],b=[];ORDER.forEach(function(id){var e=E[id];if(e.t.indexOf(q)>=0||(e.alias||[]).join('|').indexOf(q)>=0)a.push(e);else if(((e.one||'')+(e.ans||'')+(e.mem||'')+JSON.stringify(e.members||'')).indexOf(q)>=0)b.push(e)});
+    var a=[],b=[];ORDER.forEach(function(id){var e=E[id];var ql=q.toLowerCase();if(e.t.indexOf(q)>=0||(e.alias||[]).join('|').indexOf(q)>=0||(e.en&&e.en.toLowerCase().indexOf(ql)>=0))a.push(e);else if(((e.one||'')+(e.ans||'')+(e.mem||'')+JSON.stringify(e.members||'')).indexOf(q)>=0)b.push(e)});
     var r=a.concat(b).slice(0,80);
     h+=r.length?'<div class="list">'+r.map(item).join('')+'</div>':'<p class="sub">没有找到。换一个更短的词试试。</p>';
   }
