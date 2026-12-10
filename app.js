@@ -354,7 +354,7 @@ function vHome(){
   var perDay=dl&&dl>7?Math.ceil(unl12/(dl-7)):unl12;
   var h='<h1>上交 448 百科复习站</h1><p class="sub">'+(dl!==null?'距初试约 '+dl+' 天。':'')+'共 '+ORDER.length+' 个知识点，分 '+BOARDS.length+' 个板块。内容版本 '+esc(META.version||'')+'。</p>';
   h+='<div class="card stats"><div class="stat"><b>'+learned+'</b><span>已学过</span></div><div class="stat"><b>'+c1.g+' / '+p1.length+'</b><span>必背已掌握</span></div><div class="stat"><b>'+du+'</b><span>今天到期复习</span></div><div class="stat"><b>'+perDay+'</b><span>建议每天新学</span></div></div>';
-  h+='<h2>今天做什么</h2><div class="row"><a class="btn pri" href="#learn">按体系学新条目</a><a class="btn" href="#review">复习到期（'+du+'）</a><a class="btn" href="#quiz">选择题 10 道</a><a class="btn" href="#recall">名解抽背 6 个</a></div>';
+  h+='<h2>今天做什么</h2><div class="row"><a class="btn pri" href="#learn">按体系学新条目</a><a class="btn" href="#review">复习到期（'+du+'）</a><a class="btn" href="#recent">最近学过</a><a class="btn" href="#quiz">选择题 10 道</a><a class="btn" href="#recall">名解抽背 6 个</a></div>';
   h+='<p class="note">顺序：先学每个板块的必背，再学熟悉，最后扫了解。每条先回忆再看答案，然后点“不会、模糊、会了”，系统按间隔安排复习。建议每天新学数按“考前留 7 天总复习”计算。</p>';
   h+='<h2>板块</h2><div class="grid">';
   BOARDS.forEach(function(b){
@@ -565,6 +565,41 @@ function examPts(){
 }
 
 /* ---------- 视图：学习流、自测 ---------- */
+/* 复习打散：先随机，再贪心挑选，让相邻几条尽量不在同一线索（小类）、相邻两条不在同一板块 */
+function spread(ids){
+  var rest=shuffle(ids.slice()),out=[];
+  while(rest.length){
+    var lastB=out.length?E[out[out.length-1]].b:null,recentC=out.slice(-4).map(function(id){return E[id].cid});
+    var k=-1,i;
+    for(i=0;i<rest.length&&k<0;i++){var e=E[rest[i]];if(e.b!==lastB&&recentC.indexOf(e.cid)<0)k=i}
+    for(i=0;i<rest.length&&k<0;i++){if(recentC.indexOf(E[rest[i]].cid)<0)k=i}
+    for(i=0;i<rest.length&&k<0;i++){if(E[rest[i]].b!==lastB)k=i}
+    if(k<0)k=0;
+    out.push(rest.splice(k,1)[0]);
+  }
+  return out;
+}
+/* 最近学过：按最后一次评分时间倒序，按天分组 */
+var RD=3;
+function recentIds(days){
+  var t=today();
+  return ORDER.filter(function(id){var s=st(id);return s&&s.u&&(days===0||dayOf(s.u)>t-days)}).sort(function(a,b){return S.e[b].u-S.e[a].u});
+}
+function dayOf(ms){var d=new Date(ms);return Math.floor((ms-d.getTimezoneOffset()*60000)/86400000)}
+function vRecent(){
+  var ids=recentIds(RD),t=today();
+  var h='<h1>最近学过</h1><p class="sub">按最后一次评分（不会／模糊／会了）的时间排列，最新的在前。</p>';
+  h+='<div class="chips">'+[[1,'今天'],[3,'近 3 天'],[7,'近 7 天'],[14,'近 14 天'],[0,'全部']].map(function(x){return '<button class="chip'+(RD===x[0]?' on':'')+'" data-rd="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>';
+  if(!ids.length){app.innerHTML=h+'<p class="sub">这段时间还没有评过分的词条。</p>';return}
+  var c=counts(ids);
+  h+='<div class="row" style="margin:8px 0"><a class="btn pri" href="#recent-review">打散复习这 '+ids.length+' 条</a><span class="sub">掌握 '+c.g+'，模糊 '+c.y+'，不会 '+c.r+'</span></div>';
+  var g={},ord=[];ids.forEach(function(id){var d=dayOf(S.e[id].u);if(!g[d]){g[d]=[];ord.push(d)}g[d].push(id)});
+  ord.forEach(function(d){
+    var lab=d===t?'今天':d===t-1?'昨天':d===t-2?'前天':(function(){var x=new Date(d*86400000);return (x.getUTCMonth()+1)+'月'+x.getUTCDate()+'日'})();
+    h+='<h3>'+lab+'　<span class="sub">'+g[d].length+' 条</span></h3><div class="list">'+g[d].map(function(id){return item(E[id])}).join('')+'</div>';
+  });
+  app.innerHTML=h;
+}
 function startFlow(name,q){if(!q.length){toast('没有符合条件的条目');location.hash='#home';return}setFlow({name:name,q:q,i:0,again:[]});SHOWN={};location.hash='#e-'+q[0]}
 function learnQueue(){
   var out=[];[1,2,3].forEach(function(p){if(out.length>=20)return;ORDER.forEach(function(id){if(out.length<20&&E[id].p===p&&!st(id))out.push(id)})});
@@ -586,7 +621,7 @@ function vStar(){
 }
 function starQueue(){return starList().filter(function(id){var e=E[id];return (!SB||e.b===SB)&&(!SP||e.p===SP)})}
 function vTest(){
-  var h='<h1>自测</h1><div class="grid"><a class="card bd" href="#star"><b>收藏库</b><span class="sub">已收藏 '+starList().length+' 条，可整组复习</span></a><a class="card bd" href="#review"><b>复习到期</b><span class="sub">今天到期 '+due().length+' 条，按间隔重现</span></a><a class="card bd" href="#quiz"><b>选择题 10 道</b><span class="sub">从已学和必背条目里抽题</span></a><a class="card bd" href="#recall"><b>名解抽背 6 个</b><span class="sub">随机抽必背词条，仿真卷面数量</span></a><a class="card bd" href="#learn"><b>按体系学新条目</b><span class="sub">每轮 20 条，按板块线索顺序</span></a></div>';
+  var h='<h1>自测</h1><div class="grid"><a class="card bd" href="#star"><b>收藏库</b><span class="sub">已收藏 '+starList().length+' 条，可整组复习</span></a><a class="card bd" href="#review"><b>复习到期</b><span class="sub">今天到期 '+due().length+' 条，打散板块和线索出现</span></a><a class="card bd" href="#recent"><b>最近学过</b><span class="sub">今天 '+recentIds(1).length+' 条，近 3 天 '+recentIds(3).length+' 条，可整组打散复习</span></a><a class="card bd" href="#quiz"><b>选择题 10 道</b><span class="sub">从已学和必背条目里抽题</span></a><a class="card bd" href="#recall"><b>名解抽背 6 个</b><span class="sub">随机抽必背词条，仿真卷面数量</span></a><a class="card bd" href="#learn"><b>按体系学新条目</b><span class="sub">每轮 20 条，按板块线索顺序</span></a></div>';
   app.innerHTML=h;
 }
 function vQuiz(){
@@ -633,17 +668,17 @@ function vMe(){
 /* ---------- 路由与事件 ---------- */
 var NAV=[['home','首页'],['star','收藏'],['combo','合称'],['threads','串联'],['test','自测'],['rules','规律'],['me','设置']];
 function nav(cur){
-  var k=cur;if(/^(b\d|e-|search)/.test(cur)||cur==='learn')k='home';if(/^(quiz|recall|review)$/.test(cur))k='test';if(cur==='star-review')k='star';
+  var k=cur;if(/^(b\d|e-|search)/.test(cur)||cur==='learn')k='home';if(/^(quiz|recall|review|recent|recent-review)$/.test(cur))k='test';if(cur==='star-review')k='star';
   $('#nav').innerHTML=NAV.map(function(n){return '<a href="#'+n[0]+'"'+(k===n[0]?' class="on"':'')+'>'+n[1]+'</a>'}).join('');
   $('#tabbar').innerHTML=NAV.filter(function(n){return n[0]!=='rules'}).map(function(n){return '<a href="#'+n[0]+'"'+(k===n[0]?' class="on"':'')+'>'+n[1]+'</a>'}).join('');
 }
 var SQ='';
 /* 站内回退：记录看过的页面（复习流程的入口跳转不计），每页顶部显示“返回”。 */
 var HIST=[],GOBACK=false;try{HIST=JSON.parse(sessionStorage.getItem('h448')||'[]')}catch(e){}
-function pageName(h){if(/^e-/.test(h))return E[h.slice(2)]?E[h.slice(2)].t:'词条';if(/^b\d\d$/.test(h))return BY_B[h.slice(1)]?BY_B[h.slice(1)].title:'板块';return {home:'首页',star:'收藏库',combo:'合称',threads:'串联',test:'自测',rules:'规律',me:'设置',quiz:'选择题',search:'搜索结果'}[h]||'上一页'}
+function pageName(h){if(/^e-/.test(h))return E[h.slice(2)]?E[h.slice(2)].t:'词条';if(/^b\d\d$/.test(h))return BY_B[h.slice(1)]?BY_B[h.slice(1)].title:'板块';return {home:'首页',star:'收藏库',combo:'合称',threads:'串联',test:'自测',rules:'规律',me:'设置',quiz:'选择题',search:'搜索结果',recent:'最近学过'}[h]||'上一页'}
 window.addEventListener('hashchange',function(ev){
   var old=(ev.oldURL.split('#')[1]||'home'),cur=(location.hash||'#home').slice(1);
-  if(GOBACK){GOBACK=false}else if(old!==cur&&!/^(learn|review|recall|star-review)$/.test(old)){HIST.push(old);if(HIST.length>50)HIST.shift()}
+  if(GOBACK){GOBACK=false}else if(old!==cur&&!/^(learn|review|recall|star-review|recent-review)$/.test(old)){HIST.push(old);if(HIST.length>50)HIST.shift()}
   try{sessionStorage.setItem('h448',JSON.stringify(HIST))}catch(e){}
 });
 function backBar(){
@@ -672,8 +707,9 @@ function route(){
   var hsh=(location.hash||'#home').slice(1)||'home';
   nav(hsh);
   if(hsh==='learn')return startFlow('学新条目',learnQueue());
-  if(hsh==='star-review')return startFlow('收藏复习',starQueue());
-  if(hsh==='review')return startFlow('复习',due().slice(0,60));
+  if(hsh==='star-review')return startFlow('收藏复习',spread(starQueue()));
+  if(hsh==='recent-review')return startFlow('最近学过复习',spread(recentIds(RD)));
+  if(hsh==='review')return startFlow('复习',spread(due().slice(0,60)));
   if(hsh==='recall')return startFlow('名解抽背',shuffle(ORDER.filter(function(id){return E[id].p===1})).slice(0,6));
   if(hsh.indexOf('e-')===0)vEntry(hsh.slice(2));
   else if(/^b\d\d$/.test(hsh))vBoard(hsh.slice(1));
@@ -681,6 +717,7 @@ function route(){
   else if(hsh==='threads')vThreads();
   else if(hsh==='rules')vRules();
   else if(hsh==='star')vStar();
+  else if(hsh==='recent')vRecent();
   else if(hsh==='test')vTest();
   else if(hsh==='quiz')vQuiz();
   else if(hsh==='me')vMe();
@@ -694,6 +731,7 @@ $('#q').addEventListener('input',function(){SQ=this.value;if(location.hash!=='#s
 document.addEventListener('click',function(ev){
   var rj=ev.target.closest('[data-rj]');if(rj){var bx=document.getElementById('rules-pts');if(bx)bx.scrollIntoView();return}
   var rq=ev.target.closest('[data-rv],[data-rt],[data-rb]');if(rq){if(rq.dataset.rv!==undefined)RV=rq.dataset.rv;else if(rq.dataset.rt!==undefined)RT=rq.dataset.rt;else RB=rq.dataset.rb;var box=document.getElementById('rules-pts');if(box)box.innerHTML=examPts();ev.preventDefault();return}
+  var rdb=ev.target.closest('[data-rd]');if(rdb){RD=+rdb.dataset.rd;vRecent();return}
   var sb=ev.target.closest('[data-sb],[data-sp]');if(sb){if(sb.dataset.sb!==undefined)SB=sb.dataset.sb;else SP=+sb.dataset.sp;vStar();return}
   var t=ev.target.closest('[data-rate],[data-act],[data-f],[data-cb],.opt');if(!t){if(!ev.target.closest('.rate'))pickRate(null);return}
   var hsh=location.hash.slice(1);
